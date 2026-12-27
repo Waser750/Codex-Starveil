@@ -1,0 +1,204 @@
+/* The wrapper of a Radix popup, the toast stack and the composer anchor are
+   positioning boxes. Paint their children so animations and hit areas stay native. */
+@scope (html[data-summit]) to ([hidden],.monaco-editor,.cm-editor,.xterm,
+    [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-code-block-source],
+    [data-pierre-editor-surface],[data-codex-terminal],[data-review-path][data-editor-search-surface]) {
+  :is([role=menu],[role=listbox],[role=alertdialog],[role=tooltip],
+      [role=dialog]:not(.settings-dialog,.command-menu-dialog,.unified-search-dialog,.contents,
+        [data-chatgpt-file-drop-overlay],[data-codex-pricing-overlay],[data-overlay-container]),
+      dialog[open]:not(.settings-dialog,.command-menu-dialog,.unified-search-dialog),
+      [data-radix-menu-content],[data-radix-menubar-content],[data-slot=popover-content],
+      [class^="MenuList-"],[class*=" MenuList-"],.rounded-xl:has(> [data-thumbnail-frame]),
+      [class~="rounded-[var(--radius-suggestion-menu,var(--radius-2xl))]"],
+      [role=toolbar].bg-surface-elevated-secondary:has([data-text-toolbar-divider]),
+      [class~="[--combobox-list-max-height:20rem]"],[class~="shadow-(--menu-box-shadow)"],
+      [class~="shadow-[var(--menu-stroke),var(--shadow-2xl)]"],
+      [data-radix-popper-content-wrapper] > :is(.bg-surface-elevated,.bg-surface-elevated-secondary),
+      [data-file-tree-context-menu-root],.reply-chain-sheet,[data-model-picker-view],
+      [class^="Modal-"],[class*=" Modal-"],[class*="chatgptConfirmationSurface-"],[class*="voicePickerSurface-"],
+      [class^="Popover-"],[class*=" Popover-"],[class^="Tooltip-"],[class*=" Tooltip-"],
+      [data-thread-user-message-navigation-tooltip-preview],[data-app-shell-tab-drag-preview],
+      [data-sonner-toast] [class*="notice-"],[data-sonner-toast][data-styled=true]:is(:not([data-type]),[data-type=normal],[data-type=default])
+  ):not(.settings-dialog,[data-command-menu-variant=standalone].contents) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--pref-line,var(--sum-line)) !important;
+    outline-color: var(--pref-line,var(--sum-line));
+  }
+  :is([class^="Popover-"],[class*=" Popover-"])[data-translucent] {
+    background-image: none !important;
+    backdrop-filter: none !important;
+  }
+  [data-sonner-toast] :is([class^="surface-"],[class*=" surface-"],[class*="statusSurface-"]):not([class*="alert-"]) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--pref-line);
+  }
+  [data-side].bg-coachmark + .pointer-events-none.absolute {
+    --color-background-coachmark: var(--sum-pref-panel);
+    --color-surface-elevated-secondary: var(--sum-pref-panel);
+  }
+  :is([class^="MenuList-"],[class*=" MenuList-"]) :is([class^="Option-"],[class*=" Option-"]):is([data-highlight],[data-highlighted]):not([data-disabled])::before {
+    background-color: var(--pref-hover);
+  }
+  /* The command window has a separate wrapper, input and list. The host
+     draws an invisible duplicate of instant-search input text for measuring. */
+  :is(.command-menu-dialog,.unified-search-dialog):has(:is([cmdk-root],[data-cmdk-root],.unified-search-surface)) {
+    background: transparent !important;
+  }
+  :is([cmdk-root],[data-cmdk-root],.unified-search-surface):not(.contents,.bg-transparent) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--pref-line) !important;
+  }
+  :is([data-content-search-bar] > .grid.bg-surface-secondary,
+      [data-composer-overlay-floating-ui] :is(.bg-surface-elevated,.bg-surface-elevated-secondary),
+      [data-right-panel-composer-overlay-content] .bg-surface-elevated-secondary,
+      [data-text-file-editor-selection-toolbar] :is(.bg-surface,.bg-surface-elevated-secondary),
+      [data-composer-overlay-floating-ui].bg-surface-elevated-secondary,
+      [data-viewer-header-overflow-content].bg-surface-elevated-secondary) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--pref-line) !important;
+  }
+  :is([data-radix-menu-content],[data-radix-menubar-content],[role=menu],[role=listbox],
+      [data-model-picker-view],[data-slot=popover-content],[data-composer-overlay-floating-ui],
+      [cmdk-root],[data-cmdk-root],[data-desktop-search],[data-file-tree-context-menu-root])
+    :is([role^=menuitem],[role=option],[cmdk-item],[data-dropdown-option],[data-search-result-key]):not([aria-disabled=true],[data-disabled],:disabled,[data-command-menu-loading=true],[data-command-menu-empty-state=true],[data-color=danger]):is(:hover,:focus-visible,[data-highlighted],[data-state=open],[data-dropdown-focus=true]) {
+    background-color: var(--pref-hover) !important;
+  }
+  :is([data-radix-menu-content],[role=menu],[role=listbox],[data-model-picker-view],[data-slot=popover-content],
+      [cmdk-root],[data-cmdk-root],[data-composer-overlay-floating-ui])
+    :is([role^=menuitem],[role=option],[cmdk-item],[data-search-result-key]):is([aria-selected=true],[data-selected=true],[data-search-result-active=true]):not([aria-disabled=true],[data-disabled],:disabled,[data-command-menu-loading=true],[data-command-menu-empty-state=true]) {
+    background-color: var(--sum-pref-selected) !important;
+  }
+  :is([role=menu],[role=listbox],[data-slot=popover-content],[data-model-picker-view],[cmdk-root],[data-cmdk-root]) {
+    & :is([role^=menuitem],[cmdk-item],[role=option]):is([aria-disabled=true],[data-disabled=true],:disabled) {
+      color: var(--color-text-disabled) !important;
+    }
+    & :is([role^=menuitem],[data-menu-row-content]):is([data-color=danger],.text-danger,[data-destructive=true]) {
+      color: var(--sum-pref-danger) !important;
+      --menu-item-background-color: color-mix(in srgb,var(--sum-pref-danger) 14%,var(--sum-pref-panel));
+    }
+    & :is([role=separator],[cmdk-separator]) {background-color: var(--pref-line)}
+    & [role^=menuitem][data-color=danger]:not(:disabled,[data-disabled],[aria-disabled=true]):is(:hover,:focus-visible,[data-highlighted]) {
+      background-color: color-mix(in srgb,var(--sum-pref-danger) 12%,var(--sum-pref-panel)) !important;
+    }
+    & :is([data-menu-section-label],[cmdk-group-heading],[data-search-secondary]) {color: var(--sum-hint)}
+    & :is(kbd,[data-menu-shortcut]) {color: var(--sum-secondary);border-color: var(--pref-line)}
+  }
+  :is([data-slot=popover-content],[role=dialog],[role=menu],[role=alertdialog],[cmdk-root],[data-cmdk-root])
+    :is(input,textarea):not([data-instant-text],[type=color],[type=range],[aria-invalid=true],.font-mono) {
+    color: var(--sum-text);
+  }
+  /* Native route scaffolding. Leave the full-height scroll container, page
+     widths, sticky positioning and compositor-owned transforms alone. */
+  [data-app-shell-inline-page-header]:not([data-settings-panel] *,.settings-dialog *) {
+    background-color: rgb(var(--sum-base) / var(--sum-pref-wash)) !important;
+  }
+  :is([data-scheduled-tasks-main],[data-home-feed-viewport],
+      [data-home-feed-viewport] > .absolute.inset-0.min-h-0.bg-surface,
+      [class~="group/home-composer-layout"] :is(.sticky.bottom-0.bg-surface,[class~="max-sm:bg-surface"]):has([data-home-feed-composer],[data-composer-surface-variant]),
+      [class~="[--sectioned-page-leading-inset:0.5rem]"],[class~="[--detail-page-inline-inset:var(--padding-row-x)]"]) {
+    background-color: transparent !important;
+  }
+  [data-app-shell-inline-page-header] > * > [data-sticky]::before,
+  [class~="@container-size/pr-page"] .sticky[class~="top-(--pr-content-top)"],
+  [data-app-shell-inline-page-header] [data-sticky][class*="shell-"]::before,
+  :is([data-app-shell-inline-page-header],[data-scheduled-tasks-main],[class~="@container/app-shell-detail-panel"])
+    :is(.sticky.bg-surface,.sticky.bg-surface-secondary,.border-t.border-default.p-panel) {
+    background-color: var(--sum-pref-cap) !important;
+    border-color: var(--pref-line);
+  }
+  :is(aside[data-plugin-contextual-sidebar],aside[data-app-shell-floating-left-panel],
+      .h-dvh.bg-surface.text-default:has([data-plugin-contextual-navigation])) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--sum-line) !important;
+    color: var(--sum-text) !important;
+  }
+  :is([data-project-row],[data-activity-id],.sidebar-item[data-automation-id],[data-plugin-contextual-navigation] .sidebar-item,
+      [data-appgen-row],[class~="group/home-suggestion-list-item"],
+      [data-app-shell-inline-page-header] :is([role=row]:not(:has([role=columnheader])),[role=tab],.sidebar-item),
+      [data-scheduled-tasks-main] [role=row],[data-library-item] [data-library-card]):not(:disabled,[aria-disabled=true],[data-disabled]):is(:hover,:focus-visible,:focus-within,[data-highlighted]) {
+    background-color: var(--sum-hover) !important;
+  }
+  :is([data-project-row],[data-activity-id],.sidebar-item[data-automation-id],[data-plugin-contextual-navigation] .sidebar-item,
+      [data-app-shell-inline-page-header] :is([role=row],[role=tab],.sidebar-item),[data-scheduled-tasks-main] [role=row]):is([aria-current=page],[aria-selected=true],[data-state=active]) {
+    background-color: var(--sum-pref-selected) !important;
+    color: var(--sum-text) !important;
+    --color-text-tertiary: var(--sum-secondary);
+  }
+  :is([data-project-row],[data-activity-id],.sidebar-item[data-automation-id],[data-plugin-contextual-navigation] .sidebar-item,
+      [data-app-shell-inline-page-header] :is([role=row],[role=tab],.sidebar-item),[data-scheduled-tasks-main] [role=row]):is([aria-current=page],[aria-selected=true],[data-state=active]):not(:disabled,[aria-disabled=true]):hover {
+    background-color: color-mix(in srgb,var(--sum-pref-accent) 13%,var(--sum-pref-selected)) !important;
+  }
+  [data-project-row]:is(:hover,:focus-visible)::before {background-color: transparent !important}
+  :is([data-sidebar-sticky-heading],[data-sidebar-thread-drag-overlay]).bg-surface {
+    background-color: var(--sum-pref-panel) !important;
+  }
+  :is([data-app-shell-inline-page-header],[data-scheduled-tasks-main],[data-projects-header],
+      [class~="@container/page-grid"],[class~="@container-size/pr-page"],
+      [data-plugin-contextual-navigation],[class~="[--sectioned-page-leading-inset:0.5rem]"]) {
+    & :is(.no-drag.rounded-full,.no-drag.rounded-xl,.bg-surface-secondary):has(input:is([role=searchbox],[id$="-search"])) {
+      background-color: var(--pref-soft);
+      color: var(--sum-text);
+      border-color: var(--pref-line);
+    }
+    & input:is([role=searchbox],[id$="-search"]) {color: var(--sum-text)}
+    & :is(.bg-surface-card,.rounded-xl.border.bg-surface,.rounded-2xl.border.bg-surface) {
+      background-color: var(--sum-pref-card);
+      border-color: var(--pref-line);
+    }
+  }
+  :is([data-automation-card],[data-automation-receipt]) > :is(.bg-surface,.bg-surface-secondary,.bg-surface-card,.bg-surface-elevated-secondary,.border.rounded-xl),
+  :is([data-review-suggestion],[data-review-comment-card],[data-mcp-confirmation-chip],[data-mcp-app-loading],
+      [data-home-beacon-banner],[data-activity-inline-preview],[data-library-card],[data-composer-request-card]):is(.bg-surface,.bg-surface-secondary,.bg-surface-card,.bg-surface-elevated,.bg-surface-elevated-secondary) {
+    background-color: var(--sum-pref-card) !important;
+    border-color: var(--pref-line,var(--sum-line));
+  }
+  :is([data-composer-request-card],[data-codex-approval-surface],[data-mcp-form-field],[data-mcp-form-choices])
+    :is(pre.bg-surface-secondary,code.bg-surface-secondary,.rounded-lg.border.bg-surface) {
+    background-color: var(--pref-soft);
+    border-color: var(--pref-line);
+  }
+  [data-composer-attachment-pill]:not([data-user-message-bubble] *) {
+    background-color: var(--sum-pref-card) !important;
+    border-color: var(--pref-line) !important;
+  }
+  [data-composer-attachment-pill]:not([data-user-message-bubble] *,:disabled,[aria-disabled=true]):is(:hover,:focus-visible) {
+    background-color: var(--pref-hover) !important;
+  }
+  /* Preserve page contents, terminal canvases and the editor's syntax theme. */
+  [data-library-item-metadata] {color: var(--sum-hint);font-family: var(--sum-pref-font)}
+  [data-library-card] {border-color: var(--sum-line)}
+  [data-library-card]:not(.bg-transparent):not([style*="background"]):has([data-library-card-artwork]) {
+    background-color: var(--sum-pref-card);
+  }
+  :is(aside,section)[data-app-shell-focus-area=right-panel]:not(:has([data-new-tab-scroll-root]:not([hidden],[aria-hidden=true],[inert],[hidden] *,[aria-hidden=true] *,[inert] *))) {
+    --app-shell-panel-background: var(--sum-pref-panel);
+  }
+  :is([class~="@container/app-shell-detail-panel"].bg-surface,
+      .flex.h-full.min-h-0.flex-col.bg-surface:has(#automation-detail-panel-title,[data-file-blame-details],[data-workspace-file-tree]),
+      [data-workspace-file-tree],[data-file-blame-details],[data-browser-comment-editor-surface],
+      [data-browser-comment-editor-tray-surface]) {
+    background-color: var(--sum-pref-panel) !important;
+    border-color: var(--sum-line);
+  }
+  :is(header[data-viewer-placement],header[data-page-toolbar],[data-browser-sidebar-toolbar]):not([data-app-shell-panel-header]) {
+    background-color: var(--sum-pref-cap) !important;
+    border-color: var(--pref-line);
+  }
+  [data-browser-sidebar-address-input] {color: var(--sum-text);caret-color: var(--sum-pref-accent)}
+  :is([data-workspace-file-tree],[data-app-shell-focus-area=right-panel],[data-app-shell-inline-page-header],
+      [class~="@container/app-shell-detail-panel"]) file-tree-container {
+    --trees-accent-override: var(--sum-pref-accent);
+    --trees-focus-ring-color-override: var(--sum-pref-accent);
+    --trees-bg-override: var(--sum-pref-panel);
+    --trees-bg-muted-override: color-mix(in srgb,var(--sum-pref-accent) 12%,var(--sum-pref-panel));
+    --trees-fg-override: var(--sum-text);
+    --trees-fg-muted-override: var(--sum-hint);
+    --trees-border-color-override: var(--sum-line);
+    --trees-selected-bg-override: var(--sum-pref-selected);
+    --trees-selected-fg-override: var(--sum-text);
+    --trees-input-bg-override: var(--sum-pref-card);
+    --trees-search-bg-override: var(--sum-pref-card);
+    --trees-search-fg-override: var(--sum-text);
+    --trees-font-family-override: var(--sum-pref-font);
+  }
+}

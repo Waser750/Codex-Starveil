@@ -1,0 +1,120 @@
+/* The floating frame and the contents are siblings. Paint the actual
+   backplate, including the compact chip, not the whole focus/drag target. */
+@scope (html[data-summit]) {
+  section[data-pip-obstacle="quick-chat"],
+  section[class~="group/chat-frame"]:has([data-floating-chat-surface]) {
+    --color-surface-elevated-secondary: var(--sum-pref-panel);
+    --color-text: var(--sum-text);
+    --color-text-secondary: var(--sum-secondary);
+    --color-text-tertiary: var(--sum-hint);
+    --color-border: var(--sum-line);
+    --color-ring: var(--sum-pref-accent);
+    color: var(--sum-text);
+    color-scheme: var(--sum-pref-scheme);
+    font-family: var(--sum-pref-font);
+    & > .contents > .bg-surface-elevated-secondary:has([data-floating-chat-minimized]),
+    & > .contents > [class*="floatingSurface-"].bg-surface-elevated-secondary {
+      background-color: var(--sum-pref-panel) !important;
+      border-color: var(--sum-line);
+    }
+    & :is(.floating-chat-header,[data-floating-chat-minimized]) {
+      color: var(--sum-text);
+      font-family: var(--sum-pref-font);
+    }
+  }
+
+  /* Desktop fades disabled menu commands itself. Avoid applying both the
+     opacity and the muted color to text while preserving native states. */
+  :is([role=menu],[role=listbox],[data-radix-menu-content],[data-radix-menubar-content])
+    :is([role^=menuitem],[role=option]):is([aria-disabled=true],[data-disabled]):is(.opacity-50,.opacity-40) {
+    opacity: 1;
+    color: color-mix(in srgb,var(--sum-text) 56%,var(--sum-pref-panel)) !important;
+  }
+  [data-sonner-toast][data-styled=true]:is(:not([data-type]),[data-type=normal],[data-type=default]) [data-description] {
+    color: var(--sum-secondary) !important;
+  }
+
+  /* The desktop skills grid puts text immediately above the wallpaper. */
+  [class~="@container/page-grid"] [data-app-shell-inline-page-header] .grid.grid-cols-1
+    > [role=button].rounded-2xl.p-2.cursor-interaction {
+    color: var(--sum-text);
+    background-color: color-mix(in srgb,var(--sum-pref-card) 88%,transparent);
+    border-radius: var(--sum-pref-radius);
+    box-shadow: inset 0 0 0 1px var(--sum-line);
+    & .text-secondary {color:var(--sum-secondary)}
+    &:is(:hover,:focus-visible):not([aria-disabled=true]) {
+      background-color: var(--pref-hover);
+      box-shadow: inset 0 0 0 1px var(--pref-line);
+    }
+  }
+}
+
+/* Radix uses an unrounded positioning slot around its own rounded sheet.
+   Only remove paint on slots whose one visible child carries the sheet. */
+html[data-summit] [data-radix-popper-content-wrapper] > [data-slot=popover-content][role=dialog].outline-hidden:has(> .overflow-hidden.shadow-lg.rounded-xl:only-child) {
+  background-color: transparent !important;
+}
+
+/* Viewer chips paint a gradient, and the grouped variant uses ::before.
+   Both consume this token. Keep the app's hover, pressed and focus layers. */
+html[data-summit] :is(header[class~="@container/file-header"], header[data-viewer-placement],
+  [data-viewer-header-overflow-content],[data-browser-sidebar-toolbar],[data-app-shell-focus-area=right-panel]) {
+  --color-background-viewer-control: color-mix(in srgb,var(--sum-pref-accent) 9%,var(--sum-pref-panel));
+  --shadow-viewer-surface: inset 0 0 0 1px color-mix(in srgb,var(--sum-pref-accent) 19%,var(--sum-pref-panel));
+}
+html[data-summit] header[class~="@container/file-header"] [class*="controlSurface-"] {
+  backdrop-filter: none;
+}
+html[data-summit] :is(.command-menu-dialog,.unified-search-dialog,[cmdk-root],[data-cmdk-root],
+  [data-desktop-search],.unified-search-surface,[data-content-search-bar])
+  mark.bg-token-editor-find-match-background {
+  background-color: var(--sum-pref-accent) !important;
+  color: var(--sum-pref-on) !important;
+}
+
+/* Capture the host's own palette above the scoped shell overrides.
+   The editor paints syntax tokens inside its shadow tree. Keep its gutter,
+   line canvas and empty scroll area paired with that palette. */
+html[data-summit] {
+  --sum-host-editor: var(--color-surface);
+  --sum-host-ink: var(--color-text);
+  --sum-host-gutter: var(--color-text-tertiary);
+}
+html[data-summit] [data-pierre-editor-surface] {
+  --color-surface: var(--sum-host-editor);
+  --color-text: var(--sum-host-ink);
+  --color-text-tertiary: var(--sum-host-gutter);
+  background-color: var(--sum-host-editor) !important;
+}
+html[data-summit][data-theme=dark] [data-pierre-editor-surface] {color-scheme:dark}
+html[data-summit][data-theme=light] [data-pierre-editor-surface] {color-scheme:light}
+
+/* Selection is distinct from the mark painted in search results. Never
+   override the native editor, terminal, media, code block or diff palette. */
+@scope (html[data-summit]) to (diffs-container,[data-pierre-editor-surface],.monaco-editor,.cm-editor,
+  [data-codex-terminal],.xterm,[data-code-block],[data-code-block-source],.react-colorful,
+  [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-site-preview]) {
+  :is([data-settings-panel],.settings-dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],
+      [data-slot=popover-content],.unified-search-surface,[data-desktop-search],[cmdk-root],[data-cmdk-root],
+      [data-codex-composer-root],[data-chatgpt-composer],[data-user-message-bubble],[data-message-author-role],
+      [data-app-shell-inline-page-header],[data-settings-search-root],#app-shell-sidebar,.ProseMirror,
+      [data-turn-key],[data-app-shell-page-header],[data-floating-chat-surface],[data-content-search-bar]) {
+    --color-background-text-selection: color-mix(in srgb,var(--sum-pref-accent) 32%,var(--sum-pref-panel));
+  }
+  :is(input:not([type=color],[type=range],[data-instant-text]),textarea,.ProseMirror,.ProseMirror *,
+      [data-user-message-bubble],[data-user-message-bubble] *,[data-turn-key] :is(p,li,h1,h2,h3,strong,span,a))::selection {
+    background-color: color-mix(in srgb,var(--sum-pref-accent) 32%,var(--sum-pref-panel));
+    color: var(--sum-text);
+  }
+}
+/* Native Markdown tables use separate 1px cell borders, including in the
+   expanded view. Use translucent ink on paper and light strokes on dark
+   backgrounds, leaving geometry, masks and the borderless last row intact. */
+@scope (html[data-summit]) to (.ProseMirror,[contenteditable=true],[data-pierre-editor-surface],
+    [data-codex-terminal],[data-space-preview-stage],.space-preview-paper,[data-site-preview]) {
+  :is([data-markdown-table],[class*="MarkdownTablePreview-"]) table {
+    --border-medium: color-mix(in srgb,var(--sum-text) 23%,transparent);
+    --border-light: color-mix(in srgb,var(--sum-text) 10%,transparent);
+    --text-primary: var(--sum-text);
+  }
+}

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>星幕 V2 · 离线预览 | Codex Starveil</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17181b;color:#ecf2ff;font:14px/1.8 'Segoe UI','Microsoft YaHei UI',sans-serif}
+#root{display:flex;height:100dvh;overflow:hidden}aside{width:238px;padding:21px 14px;background:#22232a;display:flex;flex-direction:column;font-size:14px}
+nav{display:grid;gap:4px}aside div,aside b,aside small{padding:6px 12px}small{color:#b1c4db}aside small{margin-top:16px}
+aside b{font-size:18px;letter-spacing:1px;margin-bottom:16px}aside div.on{background:#a4bbff21;border-radius:10px}
+main{flex:1;display:flex;flex-direction:column;min-width:0;background:#1c1c1f}
+header{display:flex;align-items:center;gap:16px;padding:16px 26px;border-bottom:1px solid #cfdeff15}
+article,footer.preview{width:min(720px,90%);margin:auto}
+article{font-size:15px;overflow:auto;padding:13px 0}
+h2{font-weight:550;font-size:21px;margin:26px 0 10px}
+.user{border-radius:18px 18px 4px 18px;background:#37527ace;padding:10px 17px;width:fit-content;margin:0 0 42px auto}
+footer.preview{padding:16px 21px;border:1px solid #c1e2ff19;border-radius:23px;background:#21252e;color:#b7c7dd;margin:15px auto 26px}
+footer.preview div{display:flex;gap:17px;align-items:center;margin-top:22px;color:#dae7fc}
+footer.preview b{margin-left:auto;border-radius:50%;width:31px;line-height:31px;text-align:center;background:#accbf5;color:#0b1b30}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid #c4d6ff40;background:#132238a6;color:inherit;padding:3px 14px;margin-left:auto}
+@media(min-width:1250px){article,footer.preview{margin-inline:max(4%,calc((100% - 1070px)/2));width:min(700px,calc(100% - 425px))}}
+@media(max-width:900px){aside{display:none}}@media(max-width:540px){header small{display:none}}
+/* Desktop page backing is a sibling of the main surface, not its parent. */
+#root{position:relative;isolation:isolate;--color-surface:rgb(39 40 41)}
+[data-app-shell-surface-backing]{position:absolute;inset:0 0 0 238px;pointer-events:none;border-radius:12px 0 0 12px}
+[data-app-shell-surface-backing]::before,[data-app-shell-surface-backing]::after{content:"";position:absolute;inset:0;border-radius:inherit}
+[data-app-shell-surface-backing]::before{z-index:-1;background:var(--color-surface)}
+[data-app-shell-surface-backing]::after{outline:1px solid #c3d8ff19}
+@media(max-width:900px){[data-app-shell-surface-backing]{left:0}}
+main{position:relative}
+[data-app-shell-fade]{position:absolute;inset:62px 0 auto;height:29px;pointer-events:none;background:linear-gradient(var(--color-surface),transparent)}
+.footer-sample{position:relative;flex:none;z-index:20;anchor-scope:--thread-composer;--composer-radius:23px}
+.footer-sample [data-thread-scroll-footer]{position:relative}
+.footer-sample [data-thread-composer-backdrop]{position:relative;z-index:10;--thread-composer-anchor:--thread-composer}
+.footer-sample .ComposerSurface-sample{anchor-name:var(--thread-composer-anchor)}
+.footer-sample::before,.footer-sample::after{content:"";position:absolute;inset:30% 14px 0;pointer-events:none;background:linear-gradient(transparent,var(--color-surface))}
+.footer-sample::after{top:calc(100% - 26px);background:var(--color-surface)}
+footer.preview{position:relative;z-index:1}
+.composer-placeholder{opacity:.5}
+#split{margin-left:0}
+#root{--strip-height:58px;--side-width:36%}
+main>header{height:var(--strip-height)}
+#side{flex:0 0 var(--side-width);margin-top:var(--strip-height);display:flex;flex-direction:column;border-left:1px solid #c3d8ff25;background:var(--color-surface)}
+#side[hidden],#side[hidden]+[data-app-shell-titlebar]{display:none}
+#root>[data-app-shell-titlebar]{position:absolute;inset:0 0 auto;padding:0;border:0;pointer-events:none;height:var(--strip-height)}
+#right-strip{pointer-events:auto;position:absolute;inset:0 0 0 auto;width:var(--side-width);display:flex;align-items:center;padding:0 14px;border-left:1px solid #c3d8ff25;border-bottom:1px solid #cfdeff15}
+#right-strip [role=tab]{margin:0;width:min(240px,66%);text-align:left;background:#ffffff12;border:0}
+[data-new-tab-scroll-root]{background:var(--color-surface);flex:1;display:grid;align-items:center;padding:10%}
+.search{border-radius:28px;background:#424242;padding:12px 20px;margin-bottom:26px;color:#cadaef}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+.tiles button{margin:0;padding:0;border:0;border-radius:14px;text-align:left;background:transparent}
+.tiles .bg-secondary-soft{padding:18px 20px;background:#ffffff14;border-radius:inherit;line-height:2}
+.tiles .bg-secondary-soft:hover{background:#ffffff26}
+.tiles button:focus-visible{outline:2px solid #c7a9ff;outline-offset:2px}
+#root:has(#side:not([hidden])) :is(article,footer.preview){margin-inline:auto;width:min(680px,88%)}
+@media(max-width:1000px){#side,#split,#root>[data-app-shell-titlebar]{display:none}}
+#root{height:calc(100dvh - 35px);--thread-content-max-width:650px}
+.bar{height:35px;padding:5px 16px;background:#202024;color:#c9c7d1;font-size:13px}
+article.thread-scroll-container,footer.preview{width:min(var(--thread-content-max-width),88%);margin-inline:auto}
+#root:has(#side:not([hidden])) :is(article.thread-scroll-container,footer.preview){width:min(var(--thread-content-max-width),90%)}
+article.thread-scroll-container{margin-block:0;flex:1;padding-block:4vh 8px;font-size:15px}
+aside{padding-top:6px}aside b{margin-bottom:5px}
+.user{margin:0 0 24px auto}
+article p{line-height:1.95}
+.diff{margin:22px 0 18px;background:rgb(36 36 38/.5);border-radius:13px;overflow:hidden;border:1px solid #eee5ff1c;font-size:14px}
+.diff>div:first-child{display:flex;align-items:center;gap:14px;padding:12px 16px;font-weight:600}
+.diff>div+div{border-top:1px solid #ffffff1c}
+.diff button{font-weight:400;background:#ffffff08}
+.diff .file{display:flex;width:100%;justify-content:space-between;padding:6px 16px;border:none;border-radius:0;background:rgb(33 33 33/.7)}
+.diff .file:hover{background:#ffffff12}
+.diff em,.diff i{font:13px/1.8 Consolas,monospace;color:#65dca2}
+.diff i{color:#ff8181}
+.rule{border-top:1px solid #ffffff27;margin:22px 0}
+.preview span{font-size:14px}
+footer.preview{margin-bottom:23px}
+header{padding:12px 24px}
+html[data-summit] .bar{background:rgb(var(--sum-base))}
+html[data-summit] footer.preview b{background:#695597}
+@media(max-width:700px){header{padding:10px}article.thread-scroll-container{padding-top:16px}}
+</style>
+<link rel="stylesheet" href="simulator.css">
+<div class="bar"><strong>✧　星幕 V2</strong><span>离线预览</span>
+<button id="tour" type="button">▶　演示动效</button>
+<span id="tour-label" role="status"></span>
+<label>右栏　<select id="scene">
+<option value="closed">收起</option><option value="new">新标签页</option><option value="summary">摘要</option>
+<option value="empty">空摘要</option><option value="file">打开文件</option><option value="diff">查看变更</option>
+<option value="terminal">终端</option><option value="chat">侧边聊天</option><option value="web">网页</option>
+</select></label><label>宽度　<input id="pane-width" type="range" min="26" max="66" value="36"></label>
+<button id="theme" title="切换模拟客户端的明暗模式">切换明暗</button></div>
+<div id="root" data-app-shell-frame>
+<aside id="app-shell-sidebar"><b>✧　Codex</b>
+<nav><div>＋　新对话</div><div>⌕　搜索</div><div>◷　自动化</div>
+<small>项目</small><div>▾　星野观测</div>
+<span data-sidebar-active-conversation="true"><button class="sidebar-item" data-sidebar-cycle-item aria-current="page">冬季观星计划</button></span>
+<span><button class="sidebar-item" data-sidebar-cycle-item>星空摄影参数</button></span>
+<span><a class="sidebar-item" data-sidebar-cycle-item href="#weather">气象数据整理</a></span>
+<div>▸　物理实验</div><div>▸　日程看板</div><div>▸　相册整理</div></nav>
+<small style="margin-top:auto">星幕 V2　 /　离线示例</small></aside>
+<div aria-hidden="true" data-app-shell-surface-backing="true"></div>
+<main data-app-shell-main-surface="default" data-codex-history-swipe-page="true"><header><span id="chat-title">冬季观星计划</span> <small>星野观测</small><button id="appearance" onclick="window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyB',altKey:true,ctrlKey:true}))">调节外观</button><button id="split">分屏预览</button></header>
+<div data-app-shell-fade="true" aria-hidden="true"></div>
+<article role="main" class="thread-scroll-container" data-turn-key="example">
+<div class="user" data-user-message-bubble>今晚想认几颗亮星，先从哪里开始？</div>
+<small>✦　观测笔记</small>
+<h2>从猎户座的腰带出发</h2>
+<p>找到三颗几乎排成直线的亮星。沿着腰带往东南延长，就能找到天狼星。回到腰带，往西北看，橙红色的那颗是毕宿五。</p>
+<div class="markdown"><div data-markdown-table><table aria-label="冬季大三角">
+<thead><tr><th scope="col">星名</th><th scope="col">所属星座</th><th scope="col">视星等</th></tr></thead>
+<tbody>
+<tr><td>天狼星</td><td>大犬座</td><td>−1.46</td></tr>
+<tr><td>南河三</td><td>小犬座</td><td>+0.38</td></tr>
+<tr><td>参宿四</td><td>猎户座</td><td>亮度可变</td></tr>
+</tbody></table></div></div>
+<p>把这三颗星连起来，就是冬季大三角。再用余光看看猎户座腰带下方，晴朗的夜里，可以看到一团淡淡的云雾，那就是猎户座大星云。</p>
+<div class="diff mb-2 text-base rounded-lg bg-surface-elevated-secondary/50">
+<div class="group/turn-diff-header relative flex">已编辑 3 个文件 <em>+24 <i>−4</i></em><button type="button">查看变更</button></div>
+<div class="flex flex-col border-t border-default">
+<div class="group/turn-diff-file-row"><button type="button" class="file bg-surface/70">观测计划.md <em>+12 <i>−1</i></em></button></div>
+<div class="group/turn-diff-file-row"><button type="button" class="file bg-surface/70">冬季星图.csv <em>+8 <i>−3</i></em></button></div>
+<div class="group/turn-diff-file-row"><button type="button" class="file bg-surface/70">拍摄参数.md <em>+4 <i>−0</i></em></button></div>
+</div></div>
+<p>如果想拍下星空和山峰，可以先用广角镜头取景。把相机切到 <span class="inline-markdown" data-markdown-copy="inline-code">M</span> 档，试试这组参数。</p>
+<div data-code-block="true" data-language="text" class="CodeSurface-sample">
+  <div class="ActionBar-sample StickyActionBar-sample sticky" data-markdown-copy="exclude">〈/〉　纯文本<span data-code-block-controls><button class="hover:bg-background-secondary-ghost-hover" aria-label="复制参数" onclick="navigator.clipboard.writeText(this.closest('[data-code-block]').querySelector('pre').innerText)">复制</button></span></div>
+  <div data-code-block-source><pre><code>焦距　 20 mm
+光圈　 f/2.8
+快门　 10 s
+感光度 <span class="sample-token">ISO 1600</span></code></pre></div>
+</div>
+<div class="group/browser-card border rounded-lg bg-surface-elevated-secondary/50 [--browser-card-interpolation:numeric-only] [--resource-card-row-padding-x:0.75rem] hover:before:bg-background-secondary-ghost-hover" tabindex="0">
+  <span class="sample-image" aria-hidden="true"></span><div>冬季星空摄影参考图<br><small>浏览器 · 图片预览</small></div>
+</div>
+<div class="rule"></div>
+<small>✧　冬季星图　 ·　北半球中纬度</small>
+</article>
+<div class="footer-sample"><div data-thread-scroll-footer="true"><div data-thread-composer-backdrop>
+<footer class="preview composer-surface-chrome ComposerSurface-sample" data-composer-surface-variant="default" data-composer-radius-variant="default" data-codex-composer-root><span class="composer-placeholder" data-composer-body>继续这段对话</span><div>＋　<span>默认权限</span><b>↑</b></div></footer>
+</div></div></div>
+</main>
+<section id="side" data-app-shell-focus-area="right-panel" hidden>
+<div data-new-tab-scroll-root><div><div class="search [--viewer-control-height:3rem]">⌕　搜索文件或输入 URL</div>打开
+<div class="tiles grid grid-cols-2">
+<button data-open="web"><div class="bg-secondary-soft">▤<br>页面</div></button>
+<button id="file-tile" data-open="file"><div class="bg-secondary-soft">▢<br>文件</div></button>
+<button data-open="chat"><div class="bg-secondary-soft">◯<br>侧边聊天</div></button>
+<button data-open="terminal"><div class="bg-secondary-soft">›_<br>终端</div></button>
+</div></div></div>
+</section>
+<header data-app-shell-titlebar>
+  <div id="right-strip" class="group/content-titlebar" data-app-shell-focus-area="right-panel" aria-hidden="false">
+    <button role="tab" aria-selected="true">＋ 新标签页</button><button data-open="new" title="新标签页">＋</button>
+    <button aria-label="关闭分屏" onclick="document.getElementById('split').click()">×</button>
+  </div>
+</header></div>
+<div id="load-error" role="alert" hidden>未能载入星幕，请检查预览目录内的脚本和壁纸文件。</div>
+<script src="sky.js"></script><script src="simulator.js"></script><script src="demo.js"></script><script>
+async function startPreview(){
+  const picture=new Image()
+  picture.src="default.jpg"
+  await picture.decode()
+  if(!await starfield(picture,true))throw new Error("Starveil did not initialize")
+  previewMotion()
+}
+startPreview().catch(error=>{
+  document.getElementById('load-error').hidden=false
+  console.error(error)
+})
+</script></html>

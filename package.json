@@ -1,0 +1,20 @@
+{
+  "name": "codex-starveil",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Offline preview and artwork tools for Codex Starveil V2",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "test": "node tests/preview.cjs && node tests/reload.cjs",
+    "screenshots": "node tests/preview.cjs --screenshots",
+    "paint": "node wallpapers/fjord/paint.cjs && node wallpapers/ink/paint.cjs && node wallpapers/orbit/paint.cjs",
+    "render": "node tools/render.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "sharp": "0.35.5"
+  }
+}

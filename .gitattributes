@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.svg text eol=lf
+*.jpg binary
+*.webp binary
+*.png binary
+sky.js linguist-generated=true
+wallpapers/*/wall.svg linguist-generated=true

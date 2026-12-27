@@ -1,0 +1,105 @@
+# 星幕 V2 · Codex Starveil
+
+给 Windows 版 Codex 换一张壁纸，单独调节侧栏、输入框和正文的透光程度。三套原创主题附可编辑的 SVG 和绘图源码。**不需要登录就能离线试用外观。**
+
+[下载完整 ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) · [单独取壁纸](#三套原创壁纸) · [在桌面端启用](#在桌面端启用) · [恢复原样](#恢复原样)
+
+![潮汐的离线预览，青色极光与湖面倒影，深色侧栏和输入框](docs/fjord.png)
+
+## 先试一试
+
+把 ZIP **完整解压**，用新版 Chrome 或 Edge 打开 `preview.html`。点击右上角的 **调节外观** 切换主题，或按 **Ctrl + Alt + B**。点击顶栏的 **演示动效**，可连续查看会话切换、输入框、加号菜单和分屏的展开与收起。
+
+预览页使用虚构的观星对话和示例文件。可以在底部试写、滚动查看代码块，也能在顶栏切换到文件、摘要、终端等模拟页面。预览无需安装 Python、Node.js 或 Codex，不会提交消息。配图均来自这个离线页面，客户端的实际布局取决于版本和窗口大小。
+
+## 三套原创壁纸
+
+每套都提供 1920 × 1200 的 WebP 和可缩放的 SVG。只想用作桌面壁纸时，打开图片链接后点击 GitHub 的 **Download raw file** 即可。
+
+| 主题 | 画面与排版 | 壁纸 | 绘图源码 |
+| --- | --- | --- | --- |
+| **潮汐** · 默认 | 青色极光、群山与湖面，较宽的深蓝阅读区 | [WebP](wallpapers/fjord/wall.webp) · [SVG](wallpapers/fjord/wall.svg) | [paint.cjs](wallpapers/fjord/paint.cjs) |
+| **松烟** | 暖白纸面、落日与远山，黑字宋体，窄栏阅读 | [WebP](wallpapers/ink/wall.webp) · [SVG](wallpapers/ink/wall.svg) | [paint.cjs](wallpapers/ink/paint.cjs) |
+| **星轨** | 紫褐夜空、行星环与金色轨道，暖色强调 | [WebP](wallpapers/orbit/wall.webp) · [SVG](wallpapers/orbit/wall.svg) | [paint.cjs](wallpapers/orbit/paint.cjs) |
+
+![松烟的离线预览，水墨远山、松树与暖色日轮](docs/ink.png)
+
+![星轨的离线预览，暗紫星图和带光环的行星](docs/orbit.png)
+
+另有一个「自定」位置，初始使用程序绘制的[夜空](default.jpg)。四个位置都可以换上自己的图片。
+
+## 在桌面端启用
+
+> [!WARNING]
+> 星幕是非官方工具。启动器会为本次新开的 Codex 启用本机调试端口，并在主页面执行 `sky.js`。即使只监听 `127.0.0.1` 的随机端口，本机其他程序也可能通过它读取页面内容或控制客户端。请只在可信的个人设备上运行，把解压目录放在其他人无法写入的位置，仅使用审阅过的代码。**完全退出客户端才会关闭调试端口**，切回原始外观或暂停热重载都不会关闭它。若不接受这项风险，可以只用壁纸或离线预览。
+
+需要 Windows、[Python 3.10 或更新版本](https://www.python.org/downloads/windows/) 和已正常安装、登录的 Microsoft Store 版 Codex。启动器根据 Windows 注册的包查找 `OpenAI.Codex_2p2nqsd0c76g0` 下的 `app/ChatGPT.exe`。使用标准客户端数据目录。此仓库不包含客户端、账号、模型服务或任何字体文件。
+
+1. 打开解压后的文件夹，在其中打开 PowerShell。首次使用时执行下面的命令。如系统仅提供 `py`，将第一行的 `python` 换成 `py -3`。
+
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\start.cmd --check
+   ```
+
+2. 预检只检查依赖、资源和安装位置。请先保存工作，从托盘菜单完全退出 Codex，然后双击 **`start.cmd`**。以后使用星幕时仍从这里启动。检测到已有实例时，启动器会停止，不会接管或关闭现有窗口。
+3. 在客户端内按 **Ctrl + Alt + B**，选好主题后点 **保存外观**。按 **Esc** 收起面板。星幕使用系统已安装的字体，找不到指定字体时会回退。
+
+桌面样式按 Windows 客户端 **26.1218.6710.0** 的页面结构适配。公开启动器经过本机只读预检与模拟测试，未在已登录的真实客户端上完整试跑。商店更新、企业策略、启动进程或页面结构变化都可能导致无法加载。若启动失败但客户端已经打开，请先完全退出，再从官方入口启动。
+
+## 调整外观
+
+- **壁纸** 支持 JPG、PNG、WebP 和 AVIF，单张上限 25 MiB。可以调整壁纸模糊、不透明度和正文遮罩。遇到花纹复杂的图片，建议先增加正文遮罩。
+- **侧栏与输入框** 可以分别调节不透明度。取消「输入框模糊跟随壁纸」后，能单独控制输入框背后的模糊。深色界面还可以选择仅压暗。
+- **文字与布局** 每个主题单独记住字体、壁纸、滑块和宽版布局。字体作用于侧栏、消息和输入文字，代码保留等宽排版。
+- **动效** 有柔和、利落、关闭三档，所有主题共用。支持系统的减少动态效果偏好。菜单、分屏、设置、表格和代码卡片也会随主题切换。
+
+星幕把保存的设置和自选图片存入本机 IndexedDB，保留当前和上一次保存的记录。预览页与客户端分开存储。星幕本身不上传壁纸，不需要额外密钥，不改变 Codex 自身的联网行为。请勿把敏感图片提交到自己的仓库。
+
+## 恢复原样
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 临时查看原生界面 | 点「原始外观」，再按 Ctrl + Alt + B 可重新启用 |
+| 撤回一次保存 | 点「上次保存」，在两次保存的外观之间切换 |
+| 重置当前主题 | 点「恢复默认」，需要保留时再点「保存外观」 |
+| 删除本机保存的四套设置与图片 | 4 秒内连点两次「清除记录」。若也使用过预览页，请在预览页单独清除 |
+| 停用星幕 | 完全退出 Codex，改从官方入口启动。无需替换或修复安装文件 |
+
+## 开发与验证
+
+仓库随附构建好的 `sky.js`。只使用桌面版或离线预览时无需构建。开发时使用 Python 3.10+ 和 Node.js 20.9+，建议 Node.js 24。
+
+- `src/skin.js` 负责主题、渲染、动效和设置面板。`src/*.css` 负责客户端各区域的样式。
+- `wallpapers/<主题>/theme.css` 第一组规则定义调色板。`build.py` 将调色板、样式和 WebP 打包，语法检查通过后才替换 `sky.js`。
+- `start.py` 校验新进程、启动参数、端口归属和主页面。加载后只监视同目录的 `sky.js` 与 `default.jpg`。在目录中新建空文件 `hot.off` 暂停热重载，移走该文件后恢复。修改源文件后执行 `python build.py`。离线预览需手动刷新。
+- `preview.html`、`simulator.*` 和 `demo.js` 提供独立的模拟界面。
+
+在仓库根目录运行。启动器单元测试需要已安装前面的 Python 依赖。
+
+```powershell
+python build.py --check
+.\.venv\Scripts\python.exe tests/test_start.py -v
+npm install
+npx playwright install chromium
+npm test
+```
+
+若本机已有 Chrome，可以将环境变量 `CHROME_PATH` 指向可执行文件，跳过 Playwright 浏览器安装。`npm run screenshots` 运行预览测试并重绘本页的三张截图。
+
+要重新生成壁纸，可先改对应的 `paint.cjs`，再运行以下命令。它们会覆盖仓库内的图片和构建产物。SVG 使用固定随机种子，WebP 像素和压缩结果可能随 Chromium 与图像库版本略有差异。
+
+```powershell
+npm run paint
+npm run render
+python build.py
+```
+
+## 许可与致谢
+
+星幕的代码、原创壁纸和绘图源码采用 [MIT 许可证](LICENSE)。视觉灵感来自 [Dream Skin](https://github.com/Waser750/dsh-dream-skin)。本项目独立开发，与 OpenAI 无隶属关系。Codex 客户端、第三方字体与商标的权利归各自权利人所有。
+
+---
+
+**English** · Starveil is an unofficial wallpaper and theme tool for Codex on Windows. Extract the [ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) and open `preview.html` in Chrome or Edge to try it offline. The artwork and generators are in [wallpapers](wallpapers). The optional Windows launcher enables local debugging, which may expose your session to other software on your machine. Only use it on a trusted device and quit Codex fully to close the port.
