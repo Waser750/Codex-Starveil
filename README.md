@@ -2,13 +2,15 @@
 
 给 Windows 版 Codex 换一张壁纸，让界面自动跟随壁纸取色，也可以自己搭配主题色。三套原创主题附可编辑的 SVG 和绘图源码。**不需要登录就能离线试用外观。**
 
-[下载完整 ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) · [单独取壁纸](#三套原创壁纸) · [在桌面端启用](#在桌面端启用) · [恢复原样](#恢复原样)
+**[下载 Windows x64 一键安装包](https://github.com/Waser750/Codex-Starveil/releases/latest/download/Codex-Starveil-Setup-x64.exe)** · [安装与卸载](#在桌面端启用) · [版本与校验值](https://github.com/Waser750/Codex-Starveil/releases/latest) · [源码与离线预览 ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) · [单独取壁纸](#三套原创壁纸)
+
+安装包已带 Python 和依赖。双击后点 **同意并安装**，桌面会多出一个 **Codex 星幕** 图标。使用前请从托盘完全退出原来的 Codex。
 
 ![潮汐的离线预览，青色极光与湖面倒影，深色侧栏和输入框](docs/fjord.png)
 
 ## 先试一试
 
-把 ZIP **完整解压**，用新版 Chrome 或 Edge 打开 `preview.html`。点击右上角的 **调节外观** 切换主题，或按 **Ctrl + Alt + B**。点击顶栏的 **演示动效**，可连续查看会话切换、输入框、加号菜单和分屏的展开与收起。
+把[源码与离线预览 ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) **完整解压**，用新版 Chrome 或 Edge 打开 `preview.html`。点击右上角的 **调节外观** 切换主题，或按 **Ctrl + Alt + B**。点击顶栏的 **演示动效**，可连续查看会话切换、输入框、加号菜单和分屏的展开与收起。
 
 预览页使用虚构的观星对话和示例文件。可以在底部试写、滚动查看代码块，也能在顶栏切换到文件、摘要、终端等模拟页面。预览无需安装 Python、Node.js 或 Codex，不会提交消息。配图均来自这个离线页面，客户端的实际布局取决于版本和窗口大小。
 
@@ -47,7 +49,24 @@
 > [!WARNING]
 > 星幕是非官方工具。启动器会为本次新开的 Codex 启用本机调试端口，并在主页面执行 `sky.js`。即使只监听 `127.0.0.1` 的随机端口，本机其他程序也可能通过它读取页面内容或控制客户端。请只在可信的个人设备上运行，把解压目录放在其他人无法写入的位置，仅使用审阅过的代码。**完全退出客户端才会关闭调试端口**，切回原始外观或暂停热重载都不会关闭它。若不接受这项风险，可以只用壁纸或离线预览。
 
-需要 Windows、[Python 3.10 或更新版本](https://www.python.org/downloads/windows/) 和已正常安装、登录的 Microsoft Store 版 Codex。启动器根据 Windows 注册的包查找 `OpenAI.Codex_2p2nqsd0c76g0` 下的 `app/ChatGPT.exe`。使用标准客户端数据目录。此仓库不包含客户端、账号、模型服务或任何字体文件。
+### Windows 一键安装
+
+需要 Windows 10 / 11 x64 和已安装、登录的 Microsoft Store 版 Codex。请使用标准客户端数据目录。星幕不提供 Codex 本体、账号或模型服务。
+
+1. 在 [GitHub Releases](https://github.com/Waser750/Codex-Starveil/releases/latest) 下载 **[Codex-Starveil-Setup-x64.exe](https://github.com/Waser750/Codex-Starveil/releases/latest/download/Codex-Starveil-Setup-x64.exe)**。安装包未做代码签名，Windows 可能提示未知发布者。可用下方命令对照同页的 `.sha256` 文件。若校验不一致，请勿运行。
+2. 双击安装包，阅读使用提示并点 **同意并安装**。安装仅针对当前用户，无需管理员权限或额外下载。文件位于 `%LOCALAPPDATA%\Programs\Codex-Starveil`。系统 Python、PATH、开机自启和官方快捷方式均保持原样。
+3. 保存工作，从托盘**完全退出**正在运行的 Codex，双击桌面 **Codex 星幕**。按 **Ctrl + Alt + B** 调节外观，再点「保存外观」。如果已有 Codex 窗口，快捷方式只尝试唤回该窗口，不在运行中的官方窗口里加载星幕。
+4. **卸载回退** 时，从托盘完全退出 Codex，在开始菜单搜索 **卸载星幕，恢复原版**，点击「卸载」。也可从 Windows「设置 → 应用 → 已安装的应用」卸载 **Codex 星幕**。以后用官方入口启动。卸载保留聊天和客户端内保存的星幕设置。若要一并删除自选壁纸和偏好，请在卸载前按下方说明清除记录。
+
+安装器只管理独立安装目录和自己创建的入口。遇到已存在的目录或同名快捷方式时会停止，避免覆盖。升级安装版时请先卸载旧版；手动改过的程序文件请先另存。使用过源码版的用户可直接安装，两个入口共用客户端内保存的设置。
+
+```powershell
+Get-FileHash .\Codex-Starveil-Setup-x64.exe -Algorithm SHA256
+```
+
+### 从源码运行（可选）
+
+此方式需要自行安装 [Python 3.10 或更新版本](https://www.python.org/downloads/windows/)。两个入口均根据 Windows 注册的包查找 `OpenAI.Codex_2p2nqsd0c76g0` 下的 `app/ChatGPT.exe`。
 
 1. 打开解压后的文件夹，在其中打开 PowerShell。首次使用时执行下面的命令。如系统仅提供 `py`，将第一行的 `python` 换成 `py -3`。
 
@@ -60,7 +79,7 @@
 2. 预检只检查依赖、资源和安装位置。请先保存工作，从托盘菜单完全退出 Codex，然后双击 **`start.cmd`**。以后使用星幕时仍从这里启动。检测到已有实例时，启动器会停止，不会接管或关闭现有窗口。
 3. 在客户端内按 **Ctrl + Alt + B**，选好主题后点 **保存外观**。按 **Esc** 收起面板。星幕使用系统已安装的字体，找不到指定字体时会回退。
 
-桌面样式按 Windows 客户端 **26.1218.6710.0** 的页面结构适配。公开启动器经过本机只读预检与模拟测试，未在已登录的真实客户端上完整试跑。商店更新、企业策略、启动进程或页面结构变化都可能导致无法加载。若启动失败但客户端已经打开，请先完全退出，再从官方入口启动。
+桌面样式按 Windows 客户端 **26.1218.6710.0** 的页面结构适配。安装与卸载经过隔离测试，启动器经过本机只读预检与模拟测试，未在已登录的真实客户端上完整试跑。商店更新、企业策略、启动进程或页面结构变化都可能导致无法加载。若启动失败但客户端已经打开，请先完全退出，再从官方入口启动。
 
 ## 调整外观
 
@@ -81,10 +100,11 @@
 | 重置当前主题 | 点「恢复默认」，需要保留时再点「保存外观」 |
 | 删除本机保存的四套设置与图片 | 4 秒内连点两次「清除记录」。若也使用过预览页，请在预览页单独清除 |
 | 停用星幕 | 完全退出 Codex，改从官方入口启动。无需替换或修复安装文件 |
+| 卸载安装版 | 完全退出 Codex，在开始菜单运行「卸载星幕，恢复原版」 |
 
 ## 开发与验证
 
-仓库随附构建好的 `sky.js`。只使用桌面版或离线预览时无需构建。开发时使用 Python 3.10+ 和 Node.js 20.9+，建议 Node.js 24。
+仓库随附构建好的 `sky.js`。只使用桌面版或离线预览时无需构建。开发时使用 Python 3.10+ 和 Node.js 20.9+，建议 Node.js 24。[Windows 安装包构建、组件来源与隔离验收](windows/README.md)另有说明。
 
 - `src/skin.js` 负责主题、渲染、动效和设置面板。`src/*.css` 负责客户端各区域的样式。
 - `wallpapers/<主题>/theme.css` 第一组规则定义调色板。`build.py` 将调色板、样式和 WebP 打包，语法检查通过后才替换 `sky.js`。
@@ -95,7 +115,7 @@
 
 ```powershell
 python build.py --check
-.\.venv\Scripts\python.exe tests/test_start.py -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py" -v
 npm install
 npx playwright install chromium
 npm test
@@ -113,8 +133,8 @@ python build.py
 
 ## 许可与致谢
 
-星幕的代码、原创壁纸和绘图源码采用 [MIT 许可证](LICENSE)。视觉灵感来自 [Dream Skin](https://github.com/Waser750/dsh-dream-skin)。本项目独立开发，与 OpenAI 无隶属关系。Codex 客户端、第三方字体与商标的权利归各自权利人所有。
+星幕的代码、原创壁纸和绘图源码采用 [MIT 许可证](LICENSE)。Windows 安装包内的第三方运行时及依赖按各自的许可分发，详见安装目录的 `Licenses.txt` 和 `runtime/THIRD_PARTY.txt`。视觉灵感来自 [Dream Skin](https://github.com/Waser750/dsh-dream-skin)。本项目独立开发，与 OpenAI 无隶属关系。Codex 客户端、第三方字体与商标的权利归各自权利人所有。
 
 ---
 
-**English** · Starveil is an unofficial wallpaper and theme tool for Codex on Windows. Extract the [ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) and open `preview.html` in Chrome or Edge to try it offline. The artwork and generators are in [wallpapers](wallpapers). The optional Windows launcher enables local debugging, which may expose your session to other software on your machine. Only use it on a trusted device and quit Codex fully to close the port.
+**English** · Starveil is an unofficial wallpaper and theme tool for Codex on Windows. The [Windows x64 installer](https://github.com/Waser750/Codex-Starveil/releases/latest/download/Codex-Starveil-Setup-x64.exe) includes a private Python runtime. Quit Codex fully, then use the new desktop shortcut. Remove Starveil via Windows Settings → Apps. The launcher enables local debugging, which may expose your session to other software on your machine. Only use it on a trusted device and quit Codex fully to close the port. For a standalone preview, extract the [ZIP](https://github.com/Waser750/Codex-Starveil/archive/refs/heads/main.zip) and open `preview.html` in Chrome or Edge.

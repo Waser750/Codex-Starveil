@@ -16,3 +16,5 @@ local/
 *.zip
 .vscode/
 .idea/
+/dist/
+/build/

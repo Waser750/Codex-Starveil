@@ -4,5 +4,6 @@
 *.jpg binary
 *.webp binary
 *.png binary
+*.ico binary
 sky.js linguist-generated=true
 wallpapers/*/wall.svg linguist-generated=true
