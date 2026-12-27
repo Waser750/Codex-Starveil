@@ -100,9 +100,155 @@ async function starfield(defaultImage, preview = false) {
     if(cfg.font!=='custom')return typefaces[cfg.font][1]
     return cfg.fontName?JSON.stringify(cfg.fontName)+','+(fallback||'system-ui,"Microsoft YaHei",sans-serif'):fallback
   }
+  // Sample the unfiltered image once per wallpaper. Only the small copy is read back.
+  function sampleWallpaper(canvas){
+    try{
+      if(!canvas?.width||!canvas.height)return null
+      const small=document.createElement('canvas')
+      const w=small.width=Math.min(canvas.width,64)
+      const h=small.height=Math.min(canvas.height,64)
+      const ctx=small.getContext('2d')
+      ctx.drawImage(canvas,0,0,w,h)
+      const pixels=ctx.getImageData(0,0,w,h).data
+      const bucket=()=>({area:0,score:0,r:0,g:0,b:0})
+      const hues=Array.from({length:24},bucket), all=bucket()
+      function add(bin,r,g,b,area,score){
+        bin.area+=area;bin.score+=score
+        bin.r+=score*r;bin.g+=score*g;bin.b+=score*b
+      }
+      for(let i=0;i<pixels.length;i+=4){
+        const r=pixels[i],g=pixels[i+1],b=pixels[i+2],a=pixels[i+3]
+        if(a<16)continue
+        add(all,r,g,b,a,a)
+        const hi=Math.max(r,g,b),lo=Math.min(r,g,b),c=hi-lo
+        if(c<8)continue
+        // Absolute chroma avoids overvaluing nearly black but saturated shadows.
+        const light=Math.min(1,(hi+lo)/144,(510-hi-lo)/144)
+        // Above moderate chroma, use linear weighting so a tiny accent cannot
+        // overwhelm a large area of softer colour.
+        const score=a*c*Math.min(c,72)*light
+        const hue=hi===r?(g-b)/c:hi===g?2+(b-r)/c:4+(r-g)/c
+        const center=Math.round(hue*4)
+        // Let adjacent 15° bins share a hue family, including red across 0°.
+        for(let d=-1;d<=1;d++){
+          const weight=d===0?1:.5
+          add(hues[(center+d+24)%24],r,g,b,a*weight,score*weight)
+        }
+      }
+      if(!all.area)return null
+      // Fall back to the alpha-weighted mean for monochrome art or isolated specks.
+      let best=all
+      for(const bin of hues)if(bin.area>=all.area*.01&&bin.score>best.score)best=bin
+      return '#'+[best.r,best.g,best.b].map(n=>Math.round(n/best.score).toString(16).padStart(2,'0')).join('')
+    }catch{return null}
+  }
+  const colorParts={side:'侧栏',editor:'输入框',bubble:'消息气泡',card:'卡片'}
+  const validColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
+  function readTone(value){
+    const mode=['auto','manual'].includes(value?.mode)?value.mode:'default'
+    const seed=validColor(value?.seed)?value.seed.toLowerCase():''
+    const parts={}
+    for(const k of Object.keys(colorParts)){
+      const v=value?.parts?.[k]
+      if(validColor(v))parts[k]=v.toLowerCase()
+    }
+    return {mode:mode==='manual'&&!seed?'default':mode,seed,parts}
+  }
+  const channels=value=>[1,3,5].map(i=>parseInt(value.slice(i,i+2),16))
+  const asHex=rgb=>'#'+rgb.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
+  const blend=(from,to,ratio)=>asHex(channels(from).map((x,i)=>x+(parseInt(to.slice(i*2+1,i*2+3),16)-x)*ratio))
+  function luminance(color){
+    return channels(color).reduce((sum,v,i)=>{
+      const c=v/255
+      return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+    },.05)
+  }
+  // Preserve safe input colours exactly. Only shift extreme values toward the
+  // appropriate pole. Transparent surfaces still depend on the chosen picture.
+  function fitColor(color,against,toward,min){
+    const lum=against.map(luminance)
+    const pass=c=>{
+      const y=luminance(c)
+      return lum.every(z=>Math.max(y,z)>=min*Math.min(y,z))
+    }
+    if(pass(color))return color
+    let lo=0,hi=1
+    for(let j=0;j<9;j++){
+      const mid=(lo+hi)/2
+      if(pass(blend(color,toward,mid)))hi=mid
+      else lo=mid
+    }
+    return blend(color,toward,hi)
+  }
+  function makeTone(seed,light,overrides){
+    const rgb=channels(seed), min=Math.min(...rgb), max=Math.max(...rgb)
+    const span=Math.max(1,max-min)
+    const chroma=Math.min(1,span/60), level=(max+min)/510
+    // Retain hue relationships in both dark glass and pale paper. Neutral
+    // photos yield graphite / paper, without inventing a saturated hue.
+    const tint=(center,range)=>asHex(rgb.map(v=>center+range*(level-.5)*.18+
+      range*chroma*((v-min)/span-.5)))
+    const base=light?tint(240,15):tint(19,21)
+    const panel=light?tint(246,12):tint(31,24)
+    const bright=light?'#000000':tint(248,10)
+    const text=light?'#000000':tint(237,14)
+    const secondary=light?'#212121':tint(217,18)
+    const hint=light?tint(76,18):tint(189,20)
+    const pole=light?'#ffffff':'#000000'
+    const colors=light?{side:tint(236,21),editor:tint(248,11),bubble:tint(227,29),card:tint(247,12)}
+      :{side:tint(22,24),editor:tint(31,27),bubble:tint(50,43),card:tint(33,24)}
+    for(const part of Object.keys(colorParts)){
+      if(overrides[part])colors[part]=fitColor(overrides[part],[text,secondary,hint],pole,4.6)
+    }
+    const {side,editor,bubble,card}=colors
+    const cap=fitColor(blend(card,light?tint(217,30):tint(68,42),.33),[hint],pole,4.6)
+    const code=blend(card,base,.54)
+    const selected=fitColor(light?tint(222,27):tint(57,44),[hint],pole,4.6)
+    const on=light?'#ffffff':'#101014'
+    // A dark sample mixed directly with white would make a grey highlight.
+    // Rebuild its hue at a usable brightness before the final contrast check.
+    const backgrounds=[panel,base,side,editor,bubble,card,cap,selected,on]
+    const adjust=c=>fitColor(c,backgrounds,light?'#000000':'#ffffff',4.6)
+    let accent=adjust(seed)
+    if(accent!==seed&&light&&min>138)accent=adjust(tint(79,100))
+    if(accent!==seed&&!light&&max<155)accent=adjust(tint(188,110))
+    const toRGB=v=>channels(v).join(' ')
+    return {colors,base:toRGB(base),panel,bright,text,secondary,hint,on,accent,active:selected,
+      side:toRGB(side),editor:toRGB(editor),bubble,card:toRGB(card),cap,code,
+      ring:accent+(light?'40':'52'),inline:blend(bubble,accent,.11)+(light?'d6':'c8')}
+  }
+  let extracted, cachedTone
+  function resolvedTone(light){
+    const {mode,parts,seed}=cfg.tone
+    if(mode==='default')return null
+    if(mode==='auto'&&extracted===undefined){
+      // file:// previews may draw a local JPEG but cannot read its pixels.
+      // For that one bundled image the embedded thumbnail has a safe origin.
+      extracted=sampleWallpaper(preview&&scene==='snow'&&!cfg.image
+        ?$('[data-scene=snow] canvas'):canvas)
+    }
+    const source=mode==='manual'?seed:extracted
+    if(!source)return null
+    const manual=mode==='manual'?parts:{}
+    const id=JSON.stringify([source,light,manual])
+    if(cachedTone?.id!==id)cachedTone={id,value:makeTone(source,light,manual)}
+    return cachedTone.value
+  }
+  // The fourth slot follows the host appearance. Give it the new tokens
+  // without inheriting a landscape's typography, geometry or opacity.
+  function hostToneCSS(t,untinted){
+    return `html[data-summit]{
+      --sum-sidebar:${untinted?'0 0 0':t.side};--sum-composer:${untinted?'0 0 0':t.editor};
+      --sum-text:${t.text};--sum-secondary:${t.secondary};--sum-hint:${t.hint};--sum-link:${t.accent};
+      --sum-accent:${t.accent};--sum-bubble:${t.bubble};--sum-card:${t.card};--sum-inline:${t.inline};
+      --sum-line:${t.ring};--sum-selected:${t.active};--sum-selected-hover:color-mix(in srgb,${t.accent} 16%,${t.active});
+      --sum-hover:color-mix(in srgb,${t.accent} 16%,transparent)
+    }`
+  }
   function checked(raw,scene='snow') {
     const t=themes[scene]
     const out=t?{...defaults,blur:0,syncFrost:false,shade:t.shade,side:t.alpha}:{...defaults}
+    out.tone=readTone(raw?.tone)
     if(Object.hasOwn(motionNames,raw?.motion))out.motion=raw.motion
     if(Object.hasOwn(typefaces,raw?.font))out.font=raw.font
     out.fontName=localName(raw?.fontName)
@@ -122,9 +268,10 @@ async function starfield(defaultImage, preview = false) {
     return {scene,profiles}
   }
   const prior=old?.snapshot()
-  // A hot upgrade from the pre-font build can restore saved fonts without
+  // A hot upgrade from older builds can restore saved fonts and colours without
   // replacing any live wallpaper or unsaved slider changes from that build.
-  const savedFonts=prior&&!Object.hasOwn(prior.cfg,'font')?await storage('read').catch(()=>null):null
+  const legacy=prior&&(!Object.hasOwn(prior.cfg,'font')||!Object.hasOwn(prior.cfg,'tone'))
+  const savedSettings=legacy?await storage('read').catch(()=>null):null
   let {scene,profiles}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
   let cfg=profiles[scene]
   function record(){
@@ -578,6 +725,37 @@ async function starfield(defaultImage, preview = false) {
     #sets{background:var(--well);border-radius:11px;padding:3px;margin-bottom:17px}
     #sets button{flex:1;padding:5px 0;border:0;color:var(--panel-sub);background:transparent}
     #sets button[aria-pressed=true]{color:var(--panel-fg);background:var(--panel-selected)}
+    #tones{margin:0 0 12px}
+    #toneModes{display:flex;align-items:center;gap:2px;background:var(--well);border-radius:10px;padding:3px;min-width:0}
+    #toneModes button{padding:4px 11px;font-size:12px;border:0;border-radius:8px;background:none;color:var(--panel-sub)}
+    #toneModes button[aria-pressed=true]{background:var(--panel-selected);color:var(--panel-fg);box-shadow:inset 0 0 0 1px var(--edge-color)}
+    #toneEdit{margin-top:8px;padding:10px 11px;background:var(--tile);border:1px solid var(--edge-color);border-radius:13px}
+    #seedRow{justify-content:flex-start;gap:6px}
+    #tones input[type=color]{flex:none;width:25px;height:25px;padding:0;border:1px solid var(--edge-color);border-radius:8px;background:none;overflow:hidden;cursor:pointer}
+    #tones input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+    #tones input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
+    #tones input:disabled{cursor:default;opacity:1}
+    #tones :is(#toneHex,[data-hex]){font:12px/1.5 Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--panel-fg);width:75px;height:26px;border:1px solid var(--edge-color);background:var(--panel-bg);padding:2px 6px;border-radius:7px}
+    #tones #toneHex:read-only{background:none;border-color:transparent;padding:0}
+    #tones input[aria-invalid=true]{outline:2px solid var(--panel-accent)}
+    #toneChips{display:flex;justify-content:space-between;gap:3px;flex:1;max-width:126px;margin-left:auto}
+    #toneChips button{width:19px;height:19px;padding:0;border-radius:50%;background:var(--chip);border:1px solid var(--edge-color)}
+    #toneChips button:is(:hover,[aria-pressed=true]){outline:1px solid var(--panel-accent);outline-offset:2px}
+    #tonePreview{display:flex;align-items:center;gap:10px;margin-top:9px;color:var(--panel-sub);font-size:11px}
+    #tonePreview div{flex:1;display:flex;overflow:hidden;border-radius:5px;outline:1px solid var(--edge-color)}
+    #tonePreview i{height:13px;flex:1}
+    #toneHint:not(:empty){display:block;margin-top:6px;color:var(--panel-sub);line-height:1.55}
+    #toneAdvanced{margin-top:7px;color:var(--panel-fg);font-size:12px}
+    #toneAdvanced summary{cursor:pointer;padding-block:3px;font-weight:500}
+    #toneAdvanced summary:focus-visible{outline:2px solid var(--panel-accent);outline-offset:2px}
+    #toneAdvanced label{justify-content:flex-start;margin-top:6px;font-size:12px}
+    #toneAdvanced label span{margin-right:auto}
+    #toneAdvanced [data-set] span::after{content:' •';color:var(--panel-accent)}
+    #clearParts,#tuneSeed{font-size:12px;color:var(--panel-accent);background:var(--panel-bg);padding:4px 9px;border-radius:8px}
+    #clearParts{display:block;margin:9px auto 0;width:100%}
+    #tuneSeed{margin-left:auto}
+    @media(max-width:365px){#toneModes button{padding-inline:7px}#seedRow{flex-wrap:wrap}#toneChips{max-width:none;flex-basis:100%;margin:5px 0 0;justify-content:space-around}}
+    @media(max-height:1160px){#tones{margin-bottom:8px}}
     #fontRow{display:flex;align-items:center;gap:9px;min-width:0;margin:0 0 14px}
     #fontRow :is(select,input){font:inherit;font-size:12px;color:var(--panel-fg);background-color:var(--tile);
       border:1px solid var(--edge-color);border-radius:8px;min-width:0;height:30px;padding:0 7px}
@@ -634,7 +812,7 @@ async function starfield(defaultImage, preview = false) {
     @media(max-height:800px){#scenes{margin-top:6px}#scenes canvas{height:28px;object-fit:cover}}
     button:disabled{opacity:.5;cursor:default}
     .motion-label{font-size:13px;display:flex;justify-content:space-between;align-items:center;margin-top:11px}
-    @media(max-height:980px){
+    @media(max-height:1160px){
       section{padding-block:14px}
       #thumb{height:68px;margin:6px 0}
       #scenes{margin-top:8px}
@@ -696,6 +874,34 @@ async function starfield(defaultImage, preview = false) {
     <button id="change">更换壁纸</button></div></div>
     <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif">
     <div class="row" id="sets">${Object.keys(presets).map(p=>'<button>'+p+'</button>').join('')}</div>
+    <div id="tones">
+      <div class="row">
+        <span>主题色</span>
+        <div id="toneModes" role="group" aria-label="主题色来源">
+          <button data-palette="default" title="只恢复本主题原色，保留壁纸和其他参数">原色</button>
+          <button data-palette="auto" title="随当前壁纸自动取色">壁纸取色</button>
+          <button data-palette="manual">手动</button>
+        </div>
+      </div>
+      <div id="toneEdit" hidden>
+        <div class="row" id="seedRow">
+          <input id="tonePicker" type="color" aria-label="选择主色">
+          <input id="toneHex" aria-label="主色十六进制值" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#RRGGBB">
+          <span id="toneChips">${['#71d6c5','#73acfb','#b398fa','#ed8caa','#f8b66c'].map(c=>'<button data-seed="'+c+'" aria-label="主色 '+c+'" style="--chip:'+c+'"></button>').join('')}</span>
+          <button id="tuneSeed">以此微调</button>
+        </div>
+        <div id="tonePreview" aria-label="实际配色预览">
+          <span>实际配色</span><div>${['强调色',...Object.values(colorParts)].map(s=>'<i title="'+s+'"></i>').join('')}</div>
+        </div>
+        <small id="toneHint" aria-live="polite"></small>
+        <details id="toneAdvanced">
+          <summary>分项调色</summary>
+          <div class="parts">${Object.entries(colorParts).map(([key,label])=>
+            '<label><input type="color" aria-label="'+label+'颜色" data-part="'+key+'"><span>'+label+'</span><input type="text" aria-label="'+label+'色值" data-hex="'+key+'" maxlength="7" spellcheck="false" autocomplete="off"></label>').join('')}</div>
+          <button id="clearParts">分项跟随主色</button>
+        </details>
+      </div>
+    </div>
     <div id="fontRow">
       <label for="font">字体</label>
       <select id="font" title="当前主题的侧栏、消息和输入文字">${Object.entries(typefaces).map(([id,[name]])=>'<option value="'+id+'">'+name+'</option>').join('')}</select>
@@ -717,6 +923,127 @@ async function starfield(defaultImage, preview = false) {
   const $=s=>shadow.querySelector(s)
   const panel=$('section'), note=$('#note'), picker=$('[type=file]')
   const fontPicker=$('#font'), fontName=$('#fontName'), fontSample=$('#fontSample')
+  const toneHex=$('#toneHex'),tonePicker=$('#tonePicker'),advanced=$('#toneAdvanced')
+  const partKeys=Object.keys(colorParts)
+  const toneVars={bg:'panel',fg:'text',sub:'hint',accent:'accent',on:'on',selected:'active'}
+  let toneFrame=0,toneOwner,toneSource=''
+  function syncTone(tuned,original){
+    const {mode,seed,parts}=cfg.tone
+    const manual=mode==='manual'
+    const source=mode==='auto'?extracted:manual?seed:original.accent
+    toneSource=source||original.accent
+    for(const [token,prop] of Object.entries(toneVars)){
+      const name='--panel-'+token
+      if(tuned&&active)controls.style.setProperty(name,tuned[prop])
+      else controls.style.removeProperty(name)
+    }
+    for(const b of shadow.querySelectorAll('[data-palette]'))b.setAttribute('aria-pressed',b.dataset.palette===mode)
+    if(toneOwner!==cfg){
+      advanced.open=false
+      toneOwner=cfg
+      for(const n of shadow.querySelectorAll('#tones [aria-invalid]'))n.removeAttribute('aria-invalid')
+    }
+    $('#toneEdit').hidden=mode==='default'
+    if(mode==='default')return
+    const sync=(picker,field,value)=>{
+      if(picker.value!==value)picker.value=value
+      if(field!==shadow.activeElement||field.readOnly){
+        field.value=value.toUpperCase()
+        field.removeAttribute('aria-invalid')
+      }
+    }
+    tonePicker.disabled=toneHex.readOnly=!manual
+    sync(tonePicker,toneHex,toneSource)
+    $('#toneChips').hidden=advanced.hidden=!manual
+    $('#tuneSeed').hidden=manual
+    $('#tonePreview').hidden=!tuned
+    if(!tuned){
+      $('#toneHint').textContent='未能读取壁纸颜色，已沿用主题原色。'
+      return
+    }
+    const dim=cfg.untinted&&original!==panelThemes.daylight&&scene!=='ink'
+    const swatches=[tuned.accent,...partKeys.map(k=>dim&&(k==='side'||k==='editor')?'#000000':tuned.colors[k])]
+    shadow.querySelectorAll('#tonePreview i').forEach((el,i)=>{
+      el.style.backgroundColor=swatches[i]
+      el.title=['强调色',...Object.values(colorParts)][i]+' '+swatches[i].toUpperCase()
+    })
+    for(const b of shadow.querySelectorAll('[data-seed]'))b.setAttribute('aria-pressed',b.dataset.seed===source)
+    const notes=[]
+    if(manual){
+      const explicit=Object.keys(parts).length
+      for(const k of partKeys){
+        const picker=$('[data-part='+k+']'),box=$('[data-hex='+k+']')
+        sync(picker,box,parts[k]||tuned.colors[k])
+        picker.parentElement.toggleAttribute('data-set',!!parts[k])
+      }
+      $('#clearParts').disabled=!explicit
+      if(explicit)notes.push('带圆点的分项已单独设色')
+    }else notes.push('更换壁纸时自动更新')
+    if(tuned.accent!==source||manual&&partKeys.some(k=>parts[k]&&parts[k]!==tuned.colors[k]))
+      notes.push('已为文字对比度调整明暗')
+    if(dim)notes.push('「仅压暗」优先于侧栏和输入框配色')
+    $('#toneHint').textContent=notes.join(' · ')
+  }
+  function toneChanged(live=false){
+    if(toneFrame)cancelAnimationFrame(toneFrame)
+    toneFrame=0
+    const apply=()=>{toneFrame=0;if(!disposed)changed()}
+    if(live)toneFrame=requestAnimationFrame(apply)
+    else apply()
+  }
+  function selectTone(mode,fromImage=false){
+    const tone=cfg.tone
+    if(mode==='manual'&&(fromImage||!tone.seed)){
+      tone.seed=toneSource
+      tone.parts={}
+    }
+    tone.mode=mode
+    if(mode!=='manual')advanced.open=false
+    toneChanged()
+    if(mode==='default')status('已恢复主题原色，保留壁纸和其他设置')
+  }
+  for(const b of shadow.querySelectorAll('[data-palette]'))b.onclick=()=>selectTone(b.dataset.palette)
+  $('#tuneSeed').onclick=()=>selectTone('manual',true)
+  $('#clearParts').onclick=()=>{cfg.tone.parts={};toneChanged()}
+  const cleanHex=raw=>{
+    const value=raw.trim().replace(/^#/,'').toLowerCase()
+    return /^[0-9a-f]{6}$/.test(value)?'#'+value:''
+  }
+  function inputTone(k,value,live=false){
+    if(cfg.tone.mode!=='manual'||!validColor(value))return
+    if(k)cfg.tone.parts[k]=value
+    else cfg.tone.seed=value
+    toneChanged(live)
+  }
+  for(const b of shadow.querySelectorAll('[data-seed]'))b.onclick=()=>inputTone('',b.dataset.seed)
+  for(const k of ['',...partKeys]){
+    const picker=k?$('[data-part='+k+']'):tonePicker
+    const field=k?$('[data-hex='+k+']'):toneHex
+    picker.oninput=()=>inputTone(k,picker.value,true)
+    picker.onchange=()=>inputTone(k,picker.value)
+    field.oninput=()=>{
+      field.removeAttribute('aria-invalid')
+      field.dataset.edited='true'
+    }
+    function commit(){
+      if(!field.dataset.edited||field.readOnly)return
+      delete field.dataset.edited
+      const color=cleanHex(field.value)
+      if(color){
+        field.value=color.toUpperCase()
+        field.removeAttribute('aria-invalid')
+        inputTone(k,color)
+      }else{
+        field.value=picker.value.toUpperCase()
+        field.setAttribute('aria-invalid','true')
+        $('#toneHint').textContent='请输入六位十六进制色值，例如 #75B9F0。已保留原值。'
+      }
+    }
+    field.onblur=commit
+    field.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){e.preventDefault();commit()}
+    }
+  }
   let fontOwner=null
   function showFont(){
     if(fontOwner!==cfg){
@@ -1265,7 +1592,7 @@ async function starfield(defaultImage, preview = false) {
     }
     html[data-summit] [data-user-message-bubble]{
       border-radius:${ink?'6px 1px 6px 6px':t.radius+'px'}!important;
-      box-shadow:${orbit?'inset 3px 0 '+t.accent+',inset 0 0 0 1px '+t.ring:ink?'inset -3px 0 #668a7c':'none'}!important
+      box-shadow:${orbit?'inset 3px 0 '+t.accent+',inset 0 0 0 1px '+t.ring:ink?'inset -3px 0 '+(t.colors?t.accent:'#668a7c'):'none'}!important
     }
     html[data-summit] ${resource},html[data-summit] ${diffCard},html[data-summit] ${snippet}{border-radius:${t.radius}px!important;color:${t.text}!important}
     html[data-summit] ${diffCard}>${diffHeader},html[data-summit] ${bar}${outsideUser},html[data-summit] ${bar}${outsideUser}.sticky::before,
@@ -1280,9 +1607,9 @@ async function starfield(defaultImage, preview = false) {
       --syntax4:var(--codeblock-syntax-4);--syntax5:var(--codeblock-syntax-5)
     }
     html[data-summit] [data-code-block-source] :is(.token.comment,.hljs-comment){color:${t.hint}!important}
-    html[data-summit] [data-code-block-source] pre{color:var(--sum-text)!important;${ink?'box-shadow:inset 2px 0 #bf755e77;':''}}
+    html[data-summit] [data-code-block-source] pre{color:var(--sum-text)!important;${ink?'box-shadow:inset 2px 0 '+(t.colors?t.accent+'77':'#bf755e77')+';':''}}
     html[data-summit] ${reply} :is(.inline-markdown,[data-markdown-copy="inline-code"],.bg-codex-editor-inline-code-background)${outsideUser}:not(pre *,[data-code-block] *){
-      color:${ink?t.text:orbit?'#ffcfac':t.bright}!important
+      color:${ink?t.text:orbit?(t.colors?t.accent:'#ffcfac'):t.bright}!important
     }
     ${ink?`
     /* Windows draws the system buttons over the page. Tint only their
@@ -1344,21 +1671,25 @@ async function starfield(defaultImage, preview = false) {
     }
     for(const btn of shadow.querySelectorAll('#sets button'))
       btn.setAttribute('aria-pressed',cfg.syncFrost && !(btn.textContent==='梦境' && cfg.untinted) && presets[btn.textContent].every((n,i)=>n===values[fields[i][0]]))
-    const t=themes[scene]
+    const originalTheme=themes[scene]
     for(const btn of buttons)btn.setAttribute('aria-pressed',btn.dataset.scene===scene)
     if(!pending)selectMarker(scene)
     const systemLight=lightMode=isLight()
-    const light=t?scene==='ink':systemLight
+    const light=originalTheme?scene==='ink':systemLight
+    const original=originalTheme||panelThemes[light?'daylight':'snow']
+    const tuned=resolvedTone(light)
+    syncTone(tuned,original)
+    const t=originalTheme&&tuned?{...originalTheme,...tuned}:originalTheme
     // Commit only with the decoded wallpaper. While paused use the host scheme.
     const panelKey=active&&t?scene:systemLight?'daylight':'snow'
     if(controls.dataset.panel!==panelKey)controls.dataset.panel=panelKey
     const opacity=cfg.opacity/100*(light && !t ? .52 : 1)
     wallAlpha=opacity*(1-cfg.shade/100)
-    wallBase=t?.base||(light?'245 244 249':'19 17 22')
+    wallBase=tuned?.base||t?.base||(light?'245 244 249':'19 17 22')
     $('label[for=untinted]').hidden=light
     $('#lightHint').hidden=!light
     const untinted=!light && cfg.untinted
-    const prefs=panelThemes[panelKey], face=readingFace()
+    const prefs=active&&tuned?tuned:panelThemes[panelKey], face=readingFace()
     // Dream Skin Nebula uses separate opaque sidebar and base colors before alpha blending.
     const css=`html[data-summit]{--sum-base:${wallBase};
       --sum-sidebar:${light?'248 247 252':untinted?'0 0 0':'17 15 20'};
@@ -1374,14 +1705,14 @@ async function starfield(defaultImage, preview = false) {
       --sum-blur:${cfg.blur}px;
       --sum-pref-scheme:${light?'light':'dark'};--sum-pref-font:${face||'var(--font-ui-family,var(--font-sans,system-ui))'};
       --sum-pref-accent:${prefs.accent};--sum-pref-on:${prefs.on};--sum-pref-panel:${prefs.panel};
-      --sum-pref-cap:${t?.cap||prefs.panel};--sum-pref-selected:${prefs.active};
-      --sum-pref-card:${t?'rgb('+t.card+')':prefs.panel};
+      --sum-pref-cap:${t?.cap||prefs.cap||prefs.panel};--sum-pref-selected:${prefs.active};
+      --sum-pref-card:${(t||tuned)?'rgb('+(t||tuned).card+')':prefs.panel};
       --sum-pref-wash:${cfg.image?.size?'.68':'.28'};
       --sum-pref-radius:${t?.radius||14}px;--sum-pref-item:${t?.item||9}px;
       --sum-pref-danger:${t?.removed||(light?'#ad3035':'#ff9fa9')};
       --sum-pref-success:${t?.added||(light?'#196545':'#91dfb1')};
       --sum-pref-wall:${settingsURL?'url("'+settingsURL+'")':'none'}
-    }`+artCSS(t,systemLight,untinted)+readingCSS(face)
+    }`+(tuned&&!t?hostToneCSS(tuned,untinted):artCSS(t,systemLight,untinted))+readingCSS(face)
     if(palette!==css){mode.replaceSync(css);palette=css}
     canvas.hidden=!active
     $('#toggle').textContent=active?'原始外观':'启用星幕'
@@ -1492,6 +1823,10 @@ async function starfield(defaultImage, preview = false) {
     createImageBitmap(decode(art[k].thumb)).then(bitmap=>{
       if(!disposed)button.querySelector('canvas').getContext('2d').drawImage(bitmap,0,0)
       bitmap.close()
+      if(!disposed&&mounted&&preview&&k==='snow'&&scene===k&&!cfg.image&&cfg.tone.mode==='auto'&&extracted===null){
+        extracted=undefined
+        render()
+      }
     }).catch(()=>{})
     button.onclick=async()=>{
       if(k===scene){
@@ -1548,6 +1883,7 @@ async function starfield(defaultImage, preview = false) {
       cfg=profiles[k]
       $('#title').textContent=blob?'我的壁纸':scene==='snow'?'自定 · 夜空':names[k]
       cfg.image=blob
+      extracted=undefined
       return true
     }finally{
       bitmap?.close()
@@ -1695,11 +2031,14 @@ async function starfield(defaultImage, preview = false) {
   if(last){
     if(last.cfg.image!==cfg.image||(last.record?.scene||'snow')!==scene)return abandon()
     profiles=unpack(last.record||last.cfg).profiles
-    if(savedFonts&&!Object.hasOwn(last.cfg,'font')){
-      const saved=unpack(savedFonts).profiles
+    if(savedSettings){
+      const saved=unpack(savedSettings).profiles
       for(const k of Object.keys(profiles)){
-        profiles[k].font=saved[k].font
-        profiles[k].fontName=saved[k].fontName
+        if(!Object.hasOwn(last.cfg,'tone'))profiles[k].tone=saved[k].tone
+        if(!Object.hasOwn(last.cfg,'font')){
+          profiles[k].font=saved[k].font
+          profiles[k].fontName=saved[k].fontName
+        }
       }
     }
     cfg=profiles[scene]
@@ -1732,6 +2071,7 @@ async function starfield(defaultImage, preview = false) {
     sizes.disconnect()
     dockSizes.disconnect()
     for(const state of docks.values())state.attributes.disconnect()
+    if(toneFrame)cancelAnimationFrame(toneFrame)
     docks.clear()
     layouts.disconnect()
     for(const back of backings.values())back.remove()
@@ -1745,6 +2085,7 @@ async function starfield(defaultImage, preview = false) {
   }
   controls[key]={
     snapshot:()=>({cfg:{...cfg},record:record(),active,hidden:panel.hidden,scroll:panel.scrollTop,focus:shadow.activeElement?.id,priorFocus,
+      toneExpanded:advanced.open,
       fontDraft:fontPicker.value==='custom'?[fontName.value,fontName.selectionStart,fontName.selectionEnd]:null}),
     sheets:[sheet,mode],dispose,info
   }
@@ -1800,6 +2141,7 @@ async function starfield(defaultImage, preview = false) {
   }
   if(old){
     old.dispose()
+    if(last.toneExpanded&&cfg.tone.mode==='manual')advanced.open=true
     panel.scrollTop=last.scroll
     if(last.fontDraft){
       fontPicker.value='custom'
