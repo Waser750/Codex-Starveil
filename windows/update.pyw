@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -34,16 +35,39 @@ def get(url, limit):
         return data
 
 
+def public_tag():
+    prefix = f"https://github.com/{REPO}/releases/"
+    req = urllib.request.Request(prefix + "latest", method="HEAD")
+    with urllib.request.build_opener(ReleaseRedirect).open(req, timeout=25) as response:
+        final = response.geturl()
+        if not final.startswith(prefix + "tag/"):
+            raise ValueError("Unexpected release page")
+        return final.removeprefix(prefix + "tag/")
+
+
 def check(installed):
-    data = json.loads(get(API, 1024 * 1024))
+    try:
+        data = json.loads(get(API, 1024 * 1024))
+    except urllib.error.HTTPError as error:
+        if error.code not in (403, 429):
+            raise
+        error.close()
+        # Shared networks can exhaust anonymous API quotas. Pin the web release
+        # tag first so checksum and installer cannot straddle two releases.
+        data = dict(tag_name=public_tag(), draft=False, prerelease=False, assets=None)
     tag = data["tag_name"]
     if (data["draft"] or data["prerelease"] or not re.fullmatch("v" + VERSION, tag, re.ASCII)
             or not re.fullmatch(VERSION, installed, re.ASCII)):
         raise ValueError("Invalid version")
     if tuple(map(int, tag[1:].split("."))) <= tuple(map(int, installed.split("."))):
         return None
-    asset, = [a for a in data["assets"] if a["name"] == FILE]
     url = f"https://github.com/{REPO}/releases/download/{tag}/{FILE}"
+    if data["assets"] is None:
+        checksum = get(url + ".sha256", 256).decode("ascii").rstrip("\r\n")
+        if not re.fullmatch("[0-9a-f]{64}  " + re.escape(FILE), checksum):
+            raise ValueError("Invalid checksum")
+        return url, None, checksum[:64]
+    asset, = [a for a in data["assets"] if a["name"] == FILE]
     if (asset["browser_download_url"] != url or asset["state"] != "uploaded"
             or not 0 < asset["size"] <= 128 * 1024 * 1024
             or not re.fullmatch("sha256:[0-9a-f]{64}", asset["digest"])):
@@ -52,8 +76,9 @@ def check(installed):
 
 
 def download(url, size, digest):
-    data = get(url, size)
-    if len(data) != size or hashlib.sha256(data).hexdigest() != digest or not data.startswith(b"MZ"):
+    data = get(url, size or 128 * 1024 * 1024)
+    if ((size is not None and len(data) != size) or hashlib.sha256(data).hexdigest() != digest
+            or not data.startswith(b"MZ")):
         raise ValueError("Invalid download")
     path = Path(tempfile.mkdtemp(prefix="Starveil-update-")) / FILE
     try:

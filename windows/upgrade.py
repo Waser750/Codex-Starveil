@@ -12,6 +12,7 @@ import winreg
 # SHA-256 of json.dumps(release_file_hashes, sort_keys=True). The four 2.2
 # packages share a file list. 2.3 adds update.pyw. Keep historical sets explicit.
 BASES = {
+    "2.3.1": "7f6f257b5e3976777769bb7642b3a40b827a1c710ca2facb38591279e58c8ce9",
     "2.3.0": "dae2d11c3145c42df4c717b7b3fcd54fd7540940e4b9fedcfceb60983f23101b",
     "2.2.0": "f9019ca428b3cd153f5702f5731b2f6d2a5370a65fa9ab50c282ee0e6a3330e4",
     "2.2.1": "0ba51f8a93e2d96d4c5d59284ecb212d8cad330e6af4d9675546958abb20a079",

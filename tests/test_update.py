@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import runpy
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 api = runpy.run_path(str(Path(__file__).resolve().parents[1] / "windows/update.pyw"))
@@ -43,3 +44,18 @@ class UpdateTest(unittest.TestCase):
             for size, digest in [(8, "0" * 64), (7, hashlib.sha256(b"MZsample").hexdigest())]:
                 with self.assertRaises(ValueError):
                     download(self.url, size, digest)
+
+    def test_quota(self):
+        def get(url, limit):
+            if url == api["API"]:
+                raise urllib.error.HTTPError(url, 403, "rate limit", {}, None)
+            self.assertEqual(url, self.url + ".sha256")
+            return checksum
+
+        with patch.dict(check.__globals__, get=get, public_tag=lambda: "v2.10.0"):
+            self.assertIsNone(check("2.10.0"))
+            checksum = ("a" * 64 + "  " + api["FILE"] + "\n").encode()
+            self.assertEqual(check("2.9.9"), (self.url, None, "a" * 64))
+            checksum = b"b" * 64 + b"  unrelated.exe"
+            with self.assertRaises(ValueError):
+                check("2.9.9")
