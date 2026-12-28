@@ -23,7 +23,7 @@ def lines(blob):
 def payload(cache, offline):
     files = {"runtime/" + name: b for name, b in runtime.assemble(cache, offline).items()}
     for name in ("LICENSE", "default.jpg", "sky.js", "start.py", "windows/launch.pyw",
-                 "windows/starveil.ico"):
+                 "windows/starveil.ico", "windows/update.pyw"):
         p = ROOT / name
         if not p.is_file() or p.resolve() != p:
             raise ValueError(f"missing or redirected input {p}")
@@ -84,7 +84,8 @@ def compile_setup(nsis, dest, cache, offline, test):
             target = work / "payload" / key
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(blob)
-        for src in ("installer.nsi", "links.nsh"):
+        (work / "files.json").write_text(json.dumps({k: sha256(b).hexdigest() for k, b in files.items()}), "ascii")
+        for src in ("installer.nsi", "links.nsh", "upgrade.py"):
             shutil.copyfile(HERE / src, work / src)
         (work / "files.nsh").write_text(directives(files), encoding="utf-8-sig")
         commands = [compiler, "/NOCONFIG", "/INPUTCHARSET", "UTF8", "/V2", "/WX",

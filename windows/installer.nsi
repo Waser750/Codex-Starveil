@@ -35,11 +35,13 @@ VIAddVersionKey "CompanyName" "Waser750"
 !define OWNER "Waser750.Codex-Starveil.${SV_VERSION}.x64"
 !define MUI_ICON "payload\starveil.ico"
 !define MUI_UNICON "payload\starveil.ico"
-!define MUI_PAGE_HEADER_TEXT "安装 Codex 星幕"
-!define MUI_PAGE_HEADER_SUBTEXT "仅为当前用户安装。无需另装 Python 或下载依赖。"
-!define MUI_LICENSEPAGE_TEXT_TOP "将创建独立的桌面快捷方式，并保留官方入口。请先阅读使用提示和许可条款。"
+Var Action
+Var Updating
+!define MUI_PAGE_HEADER_TEXT "$Action Codex 星幕"
+!define MUI_PAGE_HEADER_SUBTEXT "保留已保存的壁纸和外观配置。无需另装 Python。"
+!define MUI_LICENSEPAGE_TEXT_TOP "请先保存外观并从托盘退出 Codex。仅在点击「检查星幕更新」时联网检查新版。"
 !define MUI_LICENSEPAGE_TEXT_BOTTOM "星幕会在启动 Codex 时开放本机调试端口，请仅在可信设备上使用。"
-!define MUI_LICENSEPAGE_BUTTON "同意并安装"
+!define MUI_LICENSEPAGE_BUTTON "同意并$Action"
 !insertmacro MUI_PAGE_LICENSE "payload\Licenses.txt"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "请先从托盘完全退出通过星幕启动的 Codex。卸载将移除本工具和它创建的快捷方式。聊天、已保存的壁纸设置及官方程序将保留。以后从原来的官方入口启动即可。"
@@ -134,14 +136,24 @@ Function .onInit
       SetErrorLevel 7
       Quit
   agreeDone:
+  StrCpy $Action "安装"
+  !insertmacro RejectLink "$INSTDIR\Starveil.ini"
   ReadINIStr $0 "$INSTDIR\Starveil.ini" "Install" "Owner"
   ${If} $0 == "${OWNER}"
   ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
-    MessageBox MB_OK|MB_ICONINFORMATION "星幕已安装。需要重新安装时，请先在开始菜单卸载星幕。" /SD IDOK
+    MessageBox MB_OK|MB_ICONINFORMATION "已安装星幕 v${SV_VERSION}，无需重复安装。" /SD IDOK
     SetErrorLevel 0
     Quit
   ${EndIf}
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    !insertmacro CheckPaths
+    StrCpy $Updating 1
+    StrCpy $Action "更新"
+    Return
+  ${EndIf}
   IfFileExists "$INSTDIR\*.*" conflict
+  IfFileExists "$GroupDir\检查星幕更新.lnk" conflict
   IfFileExists "$Desk\${APP}.lnk" conflict
   IfFileExists "$GroupDir\${APP}.lnk" conflict
   IfFileExists "$GroupDir\卸载星幕，恢复原版.lnk" conflict
@@ -154,10 +166,11 @@ Function .onInit
   ClearErrors
   Return
   conflict:
-    !insertmacro StopWith 3 "发现已有的星幕目录、同名快捷方式或安装记录。为保护现有内容，尚未安装。请先卸载旧版或另存同名入口。"
+    !insertmacro StopWith 3 "发现已有的星幕目录、同名快捷方式或安装记录。为保护现有内容，尚未安装。请核对安装目录和同名入口。"
 FunctionEnd
 
 !macro CleanOwned
+  !insertmacro RemoveOwnedLinkWithArgs "$GroupDir\检查星幕更新.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\update.pyw"'
   SetOutPath "$TEMP"
   !insertmacro RemoveOwnedLinkWithArgs "$Desk\${APP}.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\launch.pyw"'
   !insertmacro RemoveOwnedLinkWithArgs "$GroupDir\${APP}.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\launch.pyw"'
@@ -177,6 +190,56 @@ FunctionEnd
 !macroend
 
 Section "星幕"
+  ${If} $Updating == 1
+    ; Stage and self-test using the new interpreter, never the installed one.
+    System::Call 'kernel32::CreateFileW(w "$Target\runtime\python314.dll",i 0x40000000,i 0,p 0,i 3,i 0,p 0)p.r1'
+    ${If} $1 P= -1
+      !insertmacro StopWith 4 "星幕正在使用或运行库不可用。请从托盘完全退出 Codex 后重试。"
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+    InitPluginsDir
+    StrCmp $PLUGINSDIR "" updateFailed
+    StrCpy $INSTDIR "$PLUGINSDIR\package"
+    ClearErrors
+    SetOverwrite try
+    !insertmacro ExtractPayload
+    SetOutPath "$INSTDIR"
+    File "upgrade.py"
+    File "files.json"
+    IfErrors updateFailed
+    WriteUninstaller "$INSTDIR\Uninstall.exe"
+    IfErrors updateFailed
+    WriteINIStr "$INSTDIR\Starveil.ini" "Install" "Owner" "${OWNER}"
+    IfErrors updateFailed
+    SetOutPath "$Target"
+    CreateShortcut "$INSTDIR\检查星幕更新.lnk" "$Target\runtime\pythonw.exe" '-I -B -X utf8 "$Target\update.pyw"' "$Target\starveil.ico" 0 SW_SHOWNORMAL "" "从 GitHub 检查星幕更新"
+    IfErrors updateFailed
+    SetOutPath "$INSTDIR"
+    ExecWait '"$INSTDIR\runtime\pythonw.exe" -I -B -X utf8 "$INSTDIR\launch.pyw" --self-test' $0
+    IfErrors updateFailed
+    StrCmp $0 0 0 updateFailed
+    !ifdef STARVEIL_TEST
+      StrCpy $1 "fixture"
+    !else
+      StrCpy $1 "production"
+    !endif
+    ExecWait '"$INSTDIR\runtime\pythonw.exe" -I -B -X utf8 "$INSTDIR\upgrade.py" "$Target" "$GroupDir" ${SV_VERSION} ${SV_SIZE} $1' $0
+    IfErrors updateFailed
+    SetOutPath "$TEMP"
+    StrCpy $INSTDIR "$Target"
+    ${If} $0 == 3
+      !insertmacro StopWith 3 "安装版本、程序文件或更新入口未通过核对。请检查是否修改过文件或尝试降级。"
+    ${ElseIf} $0 == 9
+      !insertmacro StopWith 9 "更新未完成，部分文件未能恢复。请先备份安装目录再检查文件权限。"
+    ${ElseIf} $0 != 0
+      Goto updateFailed
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONINFORMATION "已更新到 v${SV_VERSION}，壁纸与外观配置已保留。请从原来的星幕快捷方式启动。" /SD IDOK
+    SetErrorLevel 0
+    Goto done
+    updateFailed:
+      !insertmacro StopWith 2 "更新未完成。请检查可用空间和文件占用后重试。"
+  ${EndIf}
   ; Claim a new directory, never merge into a pre-existing installation.
   CreateDirectory "$Base"
   System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR",p 0)i.r0'
@@ -202,6 +265,9 @@ Section "星幕"
   IfFileExists "$GroupDir\${APP}.lnk" failed
   IfFileExists "$GroupDir\卸载星幕，恢复原版.lnk" failed
   ClearErrors
+  IfFileExists "$GroupDir\检查星幕更新.lnk" failed
+  CreateShortcut "$GroupDir\检查星幕更新.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\update.pyw"' "$INSTDIR\starveil.ico" 0 SW_SHOWNORMAL "" "从 GitHub 检查星幕更新"
+  IfErrors failed
   CreateShortcut "$Desk\${APP}.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\launch.pyw"' "$INSTDIR\starveil.ico" 0 SW_SHOWNORMAL "" "用星幕打开 Codex"
   IfErrors failed
   CreateShortcut "$GroupDir\${APP}.lnk" "$INSTDIR\runtime\pythonw.exe" '-I -B -X utf8 "$INSTDIR\launch.pyw"' "$INSTDIR\starveil.ico" 0 SW_SHOWNORMAL "" "用星幕打开 Codex"

@@ -134,6 +134,13 @@ async function test(page, issues) {
     assert.equal(await ui('#toneAdvanced [data-set]').count(), 0)
   }
 
+  // Optionally load a trusted previous bundle for the initial save. Reload the
+  // same offline origin with the new version to exercise the real IndexedDB path.
+  const priorBundle = process.env.STARVEIL_OLD_BUNDLE
+  const bundle = new URL('sky.js', preview).href
+  if (priorBundle) await page.route(bundle, route => route.fulfill({
+    path: path.resolve(priorBundle), contentType: 'application/javascript'
+  }))
   await page.goto(preview)
   await open('fjord')
   if (process.argv.includes('--screenshots')) {
@@ -233,6 +240,7 @@ async function test(page, issues) {
     console.log('PASS ' + scene + ': default, red/blue extraction, manual hex, four overrides, restore')
   }
   await save()
+  if (priorBundle) await page.unroute(bundle)
   await page.reload()
   await open('snow')
   const verifyProfiles = async () => {
