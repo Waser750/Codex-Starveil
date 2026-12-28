@@ -158,3 +158,117 @@ html[data-summit] :is(.settings-dialog-sidebar,.settings-dialog-content,[data-se
   }
  }
 }
+
+/* Keep scroll-state and focus paint local to the Settings content.
+   No listener or relational scope on the transcript. */
+@scope (html[data-summit] :is(.settings-dialog,[data-settings-panel],.settings-dialog-content,
+    [class~="group/settings"][data-density],[data-settings-search-root])) to
+    ([data-theme],.monaco-editor,.cm-editor,.xterm,[data-code-block],.space-preview-paper,
+    .react-colorful,[data-site-preview],pre,code,[inert]) {
+  /* Native stickyControls paints both a full-width slab and a trailing fade.
+     Preserve the sticky position and inset. Only shield content when pinned. */
+  .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]:not([hidden]) {
+    background: transparent !important;
+    isolation: isolate;
+    --input-soft-background-color: var(--sum-pref-card);
+  }
+  .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]::after {
+    content: none !important;
+  }
+  .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]::before {
+    content: "";
+    position: absolute;
+    inset: -2px -8px -3px;
+    border-radius: 0 0 var(--sum-pref-radius) var(--sum-pref-radius);
+    background: var(--sum-pref-cap);
+    box-shadow: 0 5px 12px rgb(0 0 0 / 12%),inset 0 -1px var(--pref-line);
+    pointer-events: none;
+    z-index: -1;
+  }
+  @supports (container-type:scroll-state) {
+    .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]:not([hidden]) {container-type:scroll-state}
+    .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]::before {opacity:0}
+    @container scroll-state(stuck: top) {
+      .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"]::before {opacity:1}
+    }
+  }
+  /* The section title has a flat-layout bottom border. The card supplies
+     the rounded outline. Keep the border width to preserve row alignment. */
+  .flex.justify-between[class~="[[data-settings-panel]_&]:border-b"] {
+    border-bottom-color: transparent !important;
+  }
+  @media (forced-colors:none) {
+    /* Preserve the native row separators and the focus outline of each control. */
+    [class~="@container/settings-row"] {
+      --sum-row-wash: color-mix(in srgb,var(--sum-pref-accent) 11%,transparent);
+    }
+    [class~="@container/settings-row"]:first-child {
+      border-start-start-radius: var(--sum-pref-radius);
+      border-start-end-radius: var(--sum-pref-radius);
+    }
+    [class~="@container/settings-row"]:last-child {
+      border-end-start-radius: var(--sum-pref-radius);
+      border-end-end-radius: var(--sum-pref-radius);
+    }
+    [class~="@container/settings-row"]:not(:disabled,[aria-disabled=true],[data-disabled]):is(:hover,:focus-within) {
+      background-color: var(--sum-row-wash) !important;
+    }
+    .sticky.bg-surface[class~="-top-(--settings-scroll-padding,0px)"] :is(input,textarea):enabled:hover,
+    [data-sidebar-header-search] :is(.no-drag,.flex-1):hover {
+      --input-outline-border-color:var(--pref-strong);
+      --input-soft-border-color:var(--pref-strong);
+    }
+    :is(input:not([type=checkbox],[type=radio],[type=color],[type=range]),textarea,select):enabled:not([readonly],[aria-invalid=true]):hover:not(:focus) {
+      outline: 1px solid var(--pref-strong);
+      outline-offset: 1px;
+    }
+    :is(button,[role=button]):not(:disabled,[disabled],[aria-disabled=true],[data-disabled],[aria-busy=true],[data-color=danger]):is(:hover,:focus-visible) {
+      --button-background-color-hover: var(--pref-hover);
+    }
+    button[data-variant=solid]:is([data-color=primary],[data-color=accent]):enabled:hover {
+      --button-background-color-hover: color-mix(in srgb,var(--sum-pref-accent) 88%,var(--sum-pref-on));
+    }
+    :is(button,[role=button]):not(:disabled,[disabled],[aria-disabled=true],[data-disabled],[aria-busy=true],[data-variant=solid],[aria-current=page],[aria-selected=true],[role=switch],[role=checkbox],[role=radio],[data-color=danger]):is(:hover,:focus-visible) {
+      background-color: color-mix(in srgb,var(--sum-pref-accent) 16%,transparent) !important;
+    }
+    :is([role=switch],[role=checkbox],[role=radio]):not(:disabled,[disabled],[data-disabled],[aria-disabled=true]):hover {
+      outline: 1px solid var(--pref-strong);
+      outline-offset: 2px;
+    }
+    button[data-color=danger]:enabled:not([aria-disabled=true],[data-disabled],[data-variant=solid]) {
+      color:var(--sum-pref-danger) !important;
+    }
+    button[data-color=danger]:enabled:not([aria-disabled=true],[data-disabled],[aria-busy=true],[data-variant=solid]):is(:hover,:focus-visible) {
+      --button-background-color-hover:color-mix(in srgb,var(--sum-pref-danger) 22%,var(--sum-pref-panel));
+      background-color:color-mix(in srgb,var(--sum-pref-danger) 16%,transparent) !important;
+    }
+    :is(button,[role=button],select):focus-visible:not(:disabled,[aria-disabled=true]) {
+      outline: 2px solid var(--sum-pref-accent);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion:no-preference) {
+      html[data-summit-motion] [class~="@container/settings-row"] {
+        transition: background-color 110ms ease-out;
+      }
+    }
+  }
+}
+
+/* The visual-style panel nests theme sections in its last slot. The outer
+   surface already owns the frame, and its preceding row supplies the rule.
+   Single-mode groups have no search entry. Standalone cards stay framed. */
+@scope (html[data-summit] :is(.settings-dialog,[data-settings-panel],.settings-dialog-content,
+    [class~="group/settings"][data-density],[data-settings-search-root])) to
+    ([data-theme],.monaco-editor,.cm-editor,.xterm,[data-code-block],.space-preview-paper,.react-colorful,[data-site-preview]) {
+  [class~="[--settings-row-padding-inline:initial]"]
+    > :is([data-settings-search-entry="appearance-theme"],.flex.flex-col[class~="gap-[var(--padding-panel)]"]):not(:first-child)
+    > section > [class~="[--settings-row-padding-inline:initial]"] {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    & > [class~="@container/settings-row"]:first-child {
+      border-start-start-radius: 0 !important;
+      border-start-end-radius: 0 !important;
+    }
+  }
+}

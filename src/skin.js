@@ -265,18 +265,18 @@ async function starfield(defaultImage, preview = false) {
     const scene=Object.hasOwn(names,record?.scene)?record.scene:'fjord'
     const profiles={snow:checked(record)}
     for(const k of Object.keys(themes))profiles[k]=checked(record?.profiles?.[k],k)
-    return {scene,profiles}
+    return {scene,profiles,threadLine:record?.threadLine===true}
   }
   const prior=old?.snapshot()
   // A hot upgrade from older builds can restore saved fonts and colours without
   // replacing any live wallpaper or unsaved slider changes from that build.
   const legacy=prior&&(!Object.hasOwn(prior.cfg,'font')||!Object.hasOwn(prior.cfg,'tone'))
   const savedSettings=legacy?await storage('read').catch(()=>null):null
-  let {scene,profiles}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
+  let {scene,profiles,threadLine}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
   let cfg=profiles[scene]
   function record(){
     const {snow,...others}=profiles
-    return {...snow,motion:cfg.motion,scene,profiles:others}
+    return {...snow,motion:cfg.motion,threadLine,scene,profiles:others}
   }
   cfg.motion=profiles.snow.motion
   const sheet=new CSSStyleSheet()
@@ -308,6 +308,8 @@ async function starfield(defaultImage, preview = false) {
   const summaryRow=':is([data-slot="thread-summary-panel-item"],[data-slot="thread-summary-panel-item-button"],[data-slot="thread-summary-panel-item-link"],[data-summary-row])'
   const sidebarRow=':is([data-sidebar-cycle-item],:is(#app-shell-sidebar,.app-shell-left-panel,[data-app-navigation-rail]) :is(.sidebar-item,[data-sidebar-destination],[data-app-action-sidebar-thread-row])):not(:disabled,[aria-disabled=true])'
   const activeRow=':is([aria-current=page],[data-sidebar-active-conversation=true],[data-sidebar-active-conversation]:not([data-sidebar-active-conversation=false]) [data-sidebar-cycle-item])'
+  // Active is distinct from bulk selection. Older rows expose only the wrapper or aria-current.
+  const currentThread=':is([data-app-action-sidebar-thread-row],[data-sidebar-cycle-item]:not([data-sidebar-destination],[data-app-action-sidebar-project-row])):not(:disabled,[aria-disabled=true],[data-sidebar-thread-drag-overlay] *):is([data-app-action-sidebar-thread-active=true],:not([data-app-action-sidebar-thread-active])'+activeRow+')'
   const newTabCard='[data-new-tab-scroll-root] :is(.grid > button,.bg-neutral-soft-alpha)'
   const reply=':is([data-turn-key],[data-chatgpt-conversation-turn],.thread-scroll-container,[data-message-author-role=assistant],.markdown)'
   const outsideUser=':not([data-user-message-bubble],[data-user-message-bubble] *,[data-codex-composer-root] *)'
@@ -925,6 +927,7 @@ async function starfield(defaultImage, preview = false) {
     <label for="syncFrost">输入框模糊跟随壁纸<input id="syncFrost" type="checkbox"></label>
     <label for="untinted">侧栏和输入框仅压暗<input id="untinted" type="checkbox"></label>
     <div id="lightHint" class="row" hidden>侧栏和输入框仅压暗<small>仅深色可用</small></div>
+    <label for="threadLine">会话侧线 · 所有主题<input id="threadLine" type="checkbox"></label>
     <label for="wide">宽版对话与输入框<input id="wide" type="checkbox"></label>
     <div class="row"><button id="reset">恢复默认</button><button id="save">保存外观</button></div>
     <footer class="row"><button id="toggle">原始外观</button><button id="undo">上次保存</button><button id="wipe">清除记录</button></footer>
@@ -1091,6 +1094,10 @@ async function starfield(defaultImage, preview = false) {
   const rail=$('#rail')
   let flight=null,row=null,goal=0,pendingRow=null,railFrame=0
   const followRow='#app-shell-sidebar :is([data-app-action-sidebar-thread-row],[data-sidebar-cycle-item])'
+  // Activation can finish after focus has settled. Only watch the short rail's own row.
+  const railState=new MutationObserver(()=>{
+    if(!pendingRow&&row?.matches(currentThread))dismissRail()
+  })
   const translate=(x,y)=>'translate3d('+x+'px,'+y.toFixed(3)+'px,0)'
   function interrupt(){
     if(!flight)return [goal,0]
@@ -1108,6 +1115,7 @@ async function starfield(defaultImage, preview = false) {
   }
   function dismissRail(){
     if(!pendingRow&&!row)return
+    railState.disconnect()
     cancelPendingRail()
     document.removeEventListener('scroll',dismissRail,true)
     if(!row)return
@@ -1152,7 +1160,7 @@ async function starfield(defaultImage, preview = false) {
   function placeRail(){
     railFrame=0
     const next=pendingRow
-    if(!next?.isConnected||!enabledMotion()||!next.matches(followRow)||
+    if(!next?.isConnected||!enabledMotion()||!next.matches(followRow)||(threadLine&&next.matches(currentThread))||
       next.matches(':disabled,[aria-disabled=true],[inert] *,[aria-hidden=true] *'))return dismissRail()
     const box=next.getBoundingClientRect()
     if(box.width<80||box.height<18||box.height>92)return dismissRail()
@@ -1161,6 +1169,12 @@ async function starfield(defaultImage, preview = false) {
     rail.style.transform=translate(x,goal)
     if(row && Math.abs(y-goal)<=175)fly(x,y,velocity)
     if(!row)rail.setAttribute('data-show','')
+    if(threadLine){
+      railState.disconnect()
+      railState.observe(next,{attributeFilter:['aria-current','data-app-action-sidebar-thread-active','data-sidebar-active-conversation']})
+      if(next.parentElement&&!next.hasAttribute('data-app-action-sidebar-thread-active'))
+        railState.observe(next.parentElement,{attributeFilter:['data-sidebar-active-conversation']})
+    }
     row=next
     pendingRow=null
   }
@@ -1621,7 +1635,7 @@ async function starfield(defaultImage, preview = false) {
       --vscode-textLink-activeForeground:var(--sum-link);--inline-mention-resolved-base-color:var(--sum-link);color:var(--sum-link)!important
     }
     html[data-summit] ${sidebarRow}{border-radius:${t.item}px!important}
-    html[data-summit] ${sidebarRow}${activeRow}{box-shadow:inset 3px 0 ${t.accent}!important}
+    html[data-summit] ${sidebarRow}${activeRow}:not([data-app-action-sidebar-thread-row],[data-sidebar-cycle-item]:not([data-sidebar-destination],[data-app-action-sidebar-project-row])){box-shadow:inset 3px 0 var(--sum-pref-accent)!important}
     html[data-summit] main ${prose} :where(p,li,blockquote):not([data-code-block] *,[data-user-message-bubble] *,[data-codex-composer-root] *){
       font-size:${ink?16:15}px;line-height:${ink?1.9:orbit?1.68:1.8}
     }
@@ -1697,6 +1711,7 @@ async function starfield(defaultImage, preview = false) {
     if(disposed)return
     setMotion()
     showFont()
+    $('#threadLine').checked=threadLine
     $('#wide').checked=cfg.wide
     $('#untinted').checked=cfg.untinted
     $('#syncFrost').checked=cfg.syncFrost
@@ -1757,7 +1772,10 @@ async function starfield(defaultImage, preview = false) {
       --sum-pref-danger:${t?.removed||(light?'#ad3035':'#ff9fa9')};
       --sum-pref-success:${t?.added||(light?'#196545':'#91dfb1')};
       --sum-pref-wall:${settingsURL?'url("'+settingsURL+'")':'none'}
-    }`+(tuned&&!t?hostToneCSS(tuned,untinted):artCSS(t,systemLight,untinted))+readingCSS(face)
+    }`+(tuned&&!t?hostToneCSS(tuned,untinted):artCSS(t,systemLight,untinted))+readingCSS(face)+
+      (threadLine?`html[data-summit] :is(#app-shell-sidebar,.app-shell-left-panel,[data-app-navigation-rail]) ${currentThread} {
+    box-shadow:inset 3px 0 var(--sum-pref-accent) !important
+  }`:'')
     if(palette!==css){mode.replaceSync(css);palette=css}
     canvas.hidden=!active
     $('#toggle').textContent=active?'原始外观':'启用星幕'
@@ -1921,7 +1939,8 @@ async function starfield(defaultImage, preview = false) {
       const nextURL=src instanceof Blob?URL.createObjectURL(src):''
       if(settingsURL)URL.revokeObjectURL(settingsURL)
       settingsURL=nextURL
-      if(restore)profiles=restore.profiles
+      if(restore){profiles=restore.profiles;threadLine=restore.threadLine}
+      if(replacement)threadLine=false
       if(replacement)profiles[k]=replacement
       profiles[k].motion=restore?profiles.snow.motion:cfg.motion
       scene=k
@@ -1988,6 +2007,11 @@ async function starfield(defaultImage, preview = false) {
   for(const b of shadow.querySelectorAll('[data-choice]'))b.onclick=()=>{
     cfg.motion=b.dataset.choice;setMotion()
     status('已切换动效，点「保存外观」记住选择')
+  }
+  $('#threadLine').onchange=e=>{
+    threadLine=e.target.checked
+    dismissRail()
+    changed()
   }
   $('#wide').onchange=e=>{cfg.wide=e.target.checked;changed()}
   $('#untinted').onchange=e=>{cfg.untinted=e.target.checked;changed()}
@@ -2075,7 +2099,9 @@ async function starfield(defaultImage, preview = false) {
   const last=old?.snapshot()
   if(last){
     if(last.cfg.image!==cfg.image||(last.record?.scene||'snow')!==scene)return abandon()
-    profiles=unpack(last.record||last.cfg).profiles
+    const latest=unpack(last.record||last.cfg)
+    profiles=latest.profiles
+    threadLine=latest.threadLine
     if(savedSettings){
       const saved=unpack(savedSettings).profiles
       for(const k of Object.keys(profiles)){
