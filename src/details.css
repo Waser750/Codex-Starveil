@@ -89,22 +89,108 @@ html[data-summit] [data-pierre-editor-surface] {
 html[data-summit][data-theme=dark] [data-pierre-editor-surface] {color-scheme:dark}
 html[data-summit][data-theme=light] [data-pierre-editor-surface] {color-scheme:light}
 
-/* Selection is distinct from the mark painted in search results. Never
-   override the native editor, terminal, media, code block or diff palette. */
-@scope (html[data-summit]) to (diffs-container,[data-pierre-editor-surface],.monaco-editor,.cm-editor,
-  [data-codex-terminal],.xterm,[data-code-block],[data-code-block-source],.react-colorful,
-  [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-site-preview]) {
-  :is([data-settings-panel],.settings-dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],
-      [data-slot=popover-content],.unified-search-surface,[data-desktop-search],[cmdk-root],[data-cmdk-root],
-      [data-codex-composer-root],[data-chatgpt-composer],[data-user-message-bubble],[data-message-author-role],
-      [data-app-shell-inline-page-header],[data-settings-search-root],#app-shell-sidebar,.ProseMirror,
-      [data-turn-key],[data-app-shell-page-header],[data-floating-chat-surface],[data-content-search-bar]) {
-    --color-background-text-selection: color-mix(in srgb,var(--sum-pref-accent) 32%,var(--sum-pref-panel));
+/* Keep both strokes in sync with the label, including its alpha.
+   The host container query still hides both rules on narrow threads. */
+html[data-summit] [class~="@container/divider"].text-secondary {
+  color:var(--sum-event-ink,var(--color-text-secondary));
+}
+html[data-summit] [class~="@container/divider"] > div.flex-1.border-t.border-default:empty {
+  color:inherit;
+  border-top:1px solid currentColor !important;
+}
+
+/* Use the browser's range and line boxes. No copies of transcript text,
+   pointer tracking, rect measurements or overlays in the scrolling thread. */
+@media (forced-colors:none) {
+  @scope (html[data-summit]) to (diffs-container,[data-pierre-editor-surface],.monaco-editor,.cm-editor,
+      [data-codex-terminal],.xterm,[data-code-block],[data-code-block-source],.react-colorful,
+      [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-site-preview],
+      .pdfPreviewPage,[data-page-dil],.ProseMirror-hideselection) {
+    :is([data-settings-panel],.settings-dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],
+        [data-slot=popover-content],.unified-search-surface,[data-desktop-search],[cmdk-root],[data-cmdk-root],
+        [data-app-shell-inline-page-header],[data-settings-search-root],#app-shell-sidebar,
+        [data-app-shell-page-header],[data-floating-chat-surface],[data-content-search-bar]) {
+      --color-background-text-selection: var(--sum-range);
+      --text-selection-color: var(--sum-range-ink);
+    }
+    :is(input:not([type=color],[type=range],[data-instant-text]),textarea,.ProseMirror,.ProseMirror *,
+        [data-user-message-bubble],[data-user-message-bubble] *,
+        [data-turn-key],[data-message-author-role],[data-markdown-text-style],[data-response-update-compact-prose],
+        [data-dil-response],.markdown,[data-turn-transcript] [class*="MarkdownRoot-"],
+        :is([data-turn-key],[data-message-author-role],[data-markdown-text-style],[data-response-update-compact-prose],
+          [data-dil-response],.markdown,[data-turn-transcript] [class*="MarkdownRoot-"])
+          :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,strong,b,em,i,span,a,code,td,th,del,s,kbd,mark,br))::selection {
+      background-color:var(--sum-range);
+      color:var(--sum-range-ink);
+      text-shadow:none;
+    }
   }
-  :is(input:not([type=color],[type=range],[data-instant-text]),textarea,.ProseMirror,.ProseMirror *,
-      [data-user-message-bubble],[data-user-message-bubble] *,[data-turn-key] :is(p,li,h1,h2,h3,strong,span,a))::selection {
-    background-color: color-mix(in srgb,var(--sum-pref-accent) 32%,var(--sum-pref-panel));
-    color: var(--sum-text);
+
+  /* The shell animates a separate backplate from the action bar into
+     the mini composer. Leave its transforms, size and composer radius alone. */
+  html[data-summit] [data-selection-popup] {
+    --pick-edge:color-mix(in srgb,var(--sum-pick) 28%,transparent);
+    --pick-radius:13px;
+    --color-text:var(--sum-text);
+    --color-text-secondary:var(--sum-secondary);
+    --color-text-tertiary:var(--sum-hint);
+    --color-border:var(--pick-edge);
+    --color-background-text-selection:var(--sum-range);
+    --text-selection-color:var(--sum-range-ink);
+    color-scheme:var(--sum-pref-scheme);
+    color:var(--sum-text);
+  }
+  html[data-summit] [data-selection-popup] > [data-selection-popup-surface] {
+    background:linear-gradient(180deg,color-mix(in srgb,var(--sum-pick) 8%,transparent),transparent),
+      color-mix(in srgb,var(--sum-pick-panel) 90%,transparent);
+    border-color:var(--pick-edge);
+    outline-color:var(--pick-edge);
+    box-shadow:inset 0 1px 0 #ffffff0d,0 2px 5px #03132a16,0 8px 24px -6px #03132a42;
+    backdrop-filter:blur(12px) saturate(1.18);
+  }
+  html[data-summit] [data-selection-popup=actions] {
+    & > [data-selection-popup-surface],
+    & [role=presentation].overflow-hidden {
+      --segment-edge-radius:calc(var(--pick-radius) - 3px);
+      border-radius:var(--pick-radius);
+    }
+    & [role=presentation].overflow-hidden {
+      padding:2px;
+    }
+    & button {
+      font-family:var(--sum-pref-font);
+      color:var(--sum-text);
+      background-color:transparent;
+      border-radius:calc(var(--pick-radius) - 3px) !important;
+      padding-inline:.8em;
+    }
+    & button:is(:hover,:focus-visible):not(:disabled,[aria-disabled=true]) {
+      background-color:color-mix(in srgb,var(--sum-pick) 17%,transparent);
+    }
+    & button:active:not(:disabled,[aria-disabled=true]) {
+      background-color:color-mix(in srgb,var(--sum-pick) 26%,transparent);
+    }
+    & button:focus-visible {outline:2px solid var(--sum-pick);outline-offset:-2px}
+    & button + [aria-hidden=true].w-px {
+      background-color:color-mix(in srgb,var(--sum-text) 18%,transparent);
+      margin-block:.46em;
+      margin-inline:2px;
+    }
+  }
+  @media(max-width:360px) {
+    html[data-summit] [data-selection-popup=actions] {
+      & button {padding-inline:.55em}
+      & .flex-wrap > button + [aria-hidden=true].w-px {background-color:transparent}
+    }
+  }
+  html[data-summit][data-summit-motion] [data-selection-popup=actions] button {
+    transition:background-color var(--sum-touch) var(--sum-ease);
+  }
+  @media (prefers-reduced-transparency:reduce) {
+    html[data-summit] [data-selection-popup] > [data-selection-popup-surface] {
+      background:var(--sum-pick-panel);
+      backdrop-filter:none;
+    }
   }
 }
 /* Native Markdown tables use separate 1px cell borders, including in the

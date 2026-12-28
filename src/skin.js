@@ -1567,7 +1567,6 @@ async function starfield(defaultImage, preview = false) {
       --app-color-text-foreground:${t.text};--app-color-text-foreground-secondary:${t.secondary};
       --app-color-text-foreground-tertiary:${t.hint};--wallpaper-sidebar-text:${t.text}
     }
-    html[data-summit] ${divider} .border-t.border-default{border-color:var(--sum-line)!important}
     html[data-summit] main ${prose}{
       --link-primary-text-color:var(--sum-link);--link-primary-text-color-hover:var(--sum-link);
       --color-token-text-link-foreground:var(--sum-link);--color-text-accent-hover:var(--sum-link)
@@ -1703,6 +1702,13 @@ async function starfield(defaultImage, preview = false) {
       --sum-text:${light?'#252136':'#f1eff6'};--sum-link:${light?'#6742a0':'#cdb3ff'};
       --sum-hint:${light?'#514761':'#a5a2a9'};--sum-read:${cfg.shade/100};--sum-opacity:${opacity};--sum-side:${cfg.side/100};--sum-input:${cfg.input/100};
       --sum-blur:${cfg.blur}px;
+      ${scene==='snow'&&!light?'--sum-event-ink:rgb(255 255 255 / 65%);':''}
+      --sum-pick:${!tuned&&!t?(light?'#165c9f':'#8dcfff'):prefs.accent};
+      --sum-pick-panel:${!tuned&&!t?(light?'#f3f9ff':'#102a48'):prefs.panel};
+      --sum-range-ink:${light?'#000000':'#ffffff'};
+      --sum-range:${light?'color-mix(in srgb,var(--sum-pick) 23%,transparent)':
+        !tuned&&!t?'rgb(18 85 154 / 66%)':
+        'color-mix(in srgb,color-mix(in srgb,var(--sum-pick) 40%,var(--sum-pick-panel)) 72%,transparent)'};
       --sum-pref-scheme:${light?'light':'dark'};--sum-pref-font:${face||'var(--font-ui-family,var(--font-sans,system-ui))'};
       --sum-pref-accent:${prefs.accent};--sum-pref-on:${prefs.on};--sum-pref-panel:${prefs.panel};
       --sum-pref-cap:${t?.cap||prefs.cap||prefs.panel};--sum-pref-selected:${prefs.active};
