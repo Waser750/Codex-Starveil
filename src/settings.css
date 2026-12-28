@@ -50,13 +50,12 @@ html[data-summit] :is(.settings-dialog-sidebar,.settings-dialog-content,[data-se
 }
 
 /* Native control colors and floating menus are shared with the rest of the shell. */
+/* Static roots keep transcript edits local. */
 @scope (
   html[data-summit] :is(.settings-dialog,[data-settings-panel],.settings-dialog-content,
-    .flex.h-full.min-h-0.flex-col.bg-surface:has(section[data-environment-section]),
     [class~="group/settings"][data-density],[data-settings-search-root],
-    .sidebar-navigation:has([data-settings-nav-scroll-container]),[data-settings-nav-scroll-container],
-    [data-settings-nav-scroll-container] [data-theme],
-    .flex.h-full.min-h-0.flex-col[class~="electron:bg-surface"]:has([class~="group/settings"][data-density],[data-settings-search-root]))
+    [data-settings-nav-scroll-container],
+    [data-settings-nav-scroll-container] [data-theme])
 ) to ([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],.space-preview-paper,.react-colorful) {
   [data-sidebar-header-search] :is(.no-drag,.flex-1):has(#settings-search) {
     background-color: var(--pref-soft);
@@ -103,4 +102,59 @@ html[data-summit] :is(.settings-dialog-sidebar,.settings-dialog-content,[data-se
   [data-settings-nav-scroll-container] .sidebar-item[aria-current=page]:not(:disabled,[aria-disabled=true]):hover {
     background-color: var(--sum-selected-hover) !important;
   }
+}
+/* Structural controls. Restrict the flag to verified hosts and stop its
+   inheritance at the same boundaries as the static control scope. */
+:where(html[data-summit] :is([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],.space-preview-paper,.react-colorful)) { --sum-struct-prefs:initial }
+:where(html[data-summit] :is(.flex.h-full.min-h-0.flex-col.bg-surface:has(section[data-environment-section]),
+    .sidebar-navigation:has([data-settings-nav-scroll-container]),
+    .flex.h-full.min-h-0.flex-col[class~="electron:bg-surface"]:has([class~="group/settings"][data-density],[data-settings-search-root]))) { --sum-struct-prefs:1 }
+@scope (html[data-summit] :is(.flex.h-full.min-h-0.flex-col.bg-surface,.sidebar-navigation,.flex.h-full.min-h-0.flex-col[class~="electron:bg-surface"])) to ([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],.space-preview-paper,.react-colorful) {
+ @container style(--sum-struct-prefs: 1) {
+  [data-sidebar-header-search] :is(.no-drag,.flex-1):has(#settings-search) {
+    background-color: var(--pref-soft);
+    color: var(--sum-text);
+  }
+  [data-sidebar-header-search] :is(.no-drag,.flex-1):has(#settings-search:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--sum-pref-accent);
+  }
+  #settings-search {color:var(--sum-text)}
+  /* SettingsSurface strips the panel padding in the native flat variant. */
+  :is([class~="[--settings-row-padding-inline:initial]"],[class~="group/settings-surface"][data-typography=overview]) {
+    --settings-surface-background: var(--sum-pref-card);
+    --settings-row-padding-inline: clamp(8px,1.2vw,16px);
+    background-color: var(--sum-pref-card) !important;
+    border-color: transparent;
+    border-radius: var(--sum-pref-radius) !important;
+    box-shadow: inset 0 0 0 1px var(--pref-line) !important;
+  }
+  :is(.sticky.bg-surface,.sticky.bg-surface-secondary,[class~="-top-(--settings-scroll-padding,0px)"],.bg-surface.px-panel.py-3,.shrink-0.border-t.border-default.p-panel) {
+    background-color: var(--sum-pref-cap) !important;
+    border-color: var(--pref-line);
+  }
+  :is([data-codex-shortcut-capture],kbd,code.bg-surface-secondary) {
+    background-color: var(--pref-soft);
+    color: var(--sum-text);
+    border-color: var(--pref-line);
+  }
+  [data-settings-nav-scroll-container] :is(.sidebar-item,[data-list-navigation-item],[data-settings-panel-slug]):not(:disabled,[aria-disabled=true]) {
+    color: var(--sum-text) !important;
+    border-radius: var(--sum-pref-item) !important;
+  }
+  [data-settings-nav-scroll-container] .sidebar-item::before {background-color: transparent !important}
+  [data-settings-nav-scroll-container] :is(.sidebar-item,[data-list-navigation-item]):is(:disabled,[aria-disabled=true]) {
+    color: var(--color-text-disabled) !important;
+  }
+  [data-settings-nav-scroll-container] :is(.sidebar-item,[data-list-navigation-item],[data-settings-panel-slug]):not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible,[data-state=open]),
+  :is([data-worktree-row],button[data-archived-chat-unarchive],[role^=menuitem],[role=option]):not(:disabled,[data-disabled],[aria-disabled=true]):is(:hover,[data-highlighted],:focus-visible) {
+    background-color: var(--sum-hover) !important;
+  }
+  [data-settings-nav-scroll-container] :is(.sidebar-item,[data-list-navigation-item],[data-settings-panel-slug]):not(:disabled,[aria-disabled=true])[aria-current=page] {
+    background-color: var(--sum-pref-selected) !important;
+    box-shadow: inset 3px 0 var(--sum-pref-accent) !important;
+  }
+  [data-settings-nav-scroll-container] .sidebar-item[aria-current=page]:not(:disabled,[aria-disabled=true]):hover {
+    background-color: var(--sum-selected-hover) !important;
+  }
+ }
 }

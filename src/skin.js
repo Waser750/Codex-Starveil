@@ -297,7 +297,8 @@ async function starfield(defaultImage, preview = false) {
   // unrelated class changes in a long transcript as possible diff/card edits.
   const group=name=>'.'+CSS.escape('group/'+name)
   const diffHeader=group('turn-diff-header')
-  const diffCard='main :is(div,section,article):has(> '+diffHeader+')'
+  const diffParent='main :is(div,section,article)'
+  const diffCard=diffParent+':has(> '+diffHeader+')'
   const diffRow=group('turn-diff-file-row')
   const rightPane=':is(aside,section)[data-app-shell-focus-area="right-panel"]'
   // Desktop mounts this strip in a separate titlebar slot outside the right pane.
@@ -420,6 +421,7 @@ async function starfield(defaultImage, preview = false) {
       background-color:transparent !important
     }
     html[data-summit] ${resource} {
+      --sum-resource:1;
       background:rgb(var(--sum-card)) !important;border-color:var(--sum-line) !important;
       --color-background-secondary-ghost-hover:var(--sum-hover);
       --color-background-secondary-soft-alpha:var(--sum-hover)
@@ -449,27 +451,33 @@ async function starfield(defaultImage, preview = false) {
     html[data-summit] ${reply} :is(.inline-markdown,[data-markdown-copy="inline-code"],.bg-codex-editor-inline-code-background)${outsideUser}:not(pre *,[data-code-block] *) {
       background:var(--sum-inline) !important
     }
-    html[data-summit] :is([data-code-block-controls]${outsideUser},${resource}) :is(button,a)[class*="hover:bg-background-secondary-ghost-hover"]:is(:hover,:focus-visible) {
-      background-color:var(--sum-hover) !important
+    html[data-summit] [data-code-block-controls]${outsideUser} {--sum-resource:1}
+    @container style(--sum-resource: 1) {
+      html[data-summit] :is(button,a)[class*="hover:bg-background-secondary-ghost-hover"]:is(:hover,:focus-visible) {
+        background-color:var(--sum-hover) !important
+      }
     }
   }
   /* The native diff uses a half-transparent card, then replaces row fills on hover. */
   html[data-summit] ${diffCard} {
+    --sum-diff:1;
     background:rgb(var(--sum-card)) !important;border-color:var(--sum-line) !important;
     backdrop-filter:none !important
   }
-  html[data-summit] ${diffCard} > ${diffHeader} {
+  html[data-summit] ${diffParent} > ${diffHeader} {
     background:var(--sum-bubble) !important
   }
-  html[data-summit] ${diffCard} > ${diffHeader} + div {
+  html[data-summit] ${diffParent} > ${diffHeader} + div {
     background:rgb(var(--sum-card)) !important;border-color:var(--sum-line) !important
   }
-  html[data-summit] ${diffCard} :is(${diffRow} button,${diffHeader} + div > button) {
+  @container style(--sum-diff: 1) {
+  html[data-summit] ${diffParent} :is(${diffRow} button,${diffHeader} + div > button) {
     background:rgb(var(--sum-card)) !important;color:var(--sum-secondary)
   }
-  html[data-summit] ${diffCard} :is(${diffRow} button,${diffHeader} + div > button):is(:hover,:focus-visible) {
+  html[data-summit] ${diffParent} :is(${diffRow} button,${diffHeader} + div > button):is(:hover,:focus-visible) {
     background:color-mix(in srgb,var(--sum-accent) 15%,rgb(var(--sum-card))) !important;
     color:var(--sum-text)
+  }
   }
   @media(min-width:1050px){
     html[data-summit=wide] main[data-app-shell-main-surface] :is(.thread-scroll-container,[data-thread-scroll-footer],[data-thread-user-message-navigation-content],.thread-composer-column) {
@@ -493,7 +501,7 @@ async function starfield(defaultImage, preview = false) {
     html[data-summit] ${threadFooter} {
       anchor-scope:--thread-composer,--sum-editor
     }
-    html[data-summit] ${threadFooter} [data-thread-composer-backdrop] ${composer}:not(:has(${composer})) {
+    html[data-summit] main ${footerBox}${editorPath}:not(:has(${composer})) {
       anchor-name:--thread-composer,--sum-editor;
       --composer-layout-surface-backdrop-filter:none !important;
       backdrop-filter:none !important
@@ -508,17 +516,19 @@ async function starfield(defaultImage, preview = false) {
       border-radius:var(--composer-radius,22px);
       backdrop-filter:var(--sum-frost) !important
     }
-    html[data-summit] ${threadGlass} {anchor-scope:--sum-editor;isolation:isolate}
-    html[data-summit] ${threadGlass} > canvas[data-summit-backing] {
+    html[data-summit] ${threadGlass} {--sum-thread-glass:1;anchor-scope:--sum-editor;isolation:isolate}
+    html[data-summit] ${threadHost} > canvas[data-summit-backing] {
       display:block;pointer-events:none;position:absolute;z-index:-1;
       top:anchor(--sum-editor top,100%);left:anchor(--sum-editor left,0px);
       width:anchor-size(--sum-editor width,0px);height:anchor-size(--sum-editor height,0px);
       max-width:none;max-height:none;border-radius:var(--composer-radius,22px);
       background:rgb(var(--sum-base))
     }
-    html[data-summit] ${threadGlass} > [class*="scrollColumn-"] {isolation:isolate}
-    html[data-summit] ${threadGlass} > ${footerBox} {anchor-scope:--thread-composer}
-    html[data-summit] ${threadGlass} > ${footerBox}::after {backdrop-filter:none !important}
+    @container style(--sum-thread-glass: 1) {
+      html[data-summit] ${threadHost} > [class*="scrollColumn-"] {isolation:isolate}
+    }
+    html[data-summit] ${threadHost} > ${footerBox}:has(${editorPath}) {anchor-scope:--thread-composer}
+    html[data-summit] ${threadHost} > ${footerBox}:has(${editorPath})::after {backdrop-filter:none !important}
     html[data-summit] ${threadGlass}::after {z-index:19}
   }
   html[data-summit] :is([data-codex-composer-root],[data-chatgpt-composer],[data-composer-surface-variant]) :is(.composer-placeholder,[class*="opacity-"][class*="composer-editor-placeholder-opacity"]),
@@ -1079,7 +1089,7 @@ async function starfield(defaultImage, preview = false) {
   // Hand the transform track to the browser. On reversal use its timeline to
   // resume at the current sample and velocity without reading computed styles.
   const rail=$('#rail')
-  let flight=null,row=null,goal=0
+  let flight=null,row=null,goal=0,pendingRow=null,railFrame=0
   const followRow='#app-shell-sidebar :is([data-app-action-sidebar-thread-row],[data-sidebar-cycle-item])'
   const translate=(x,y)=>'translate3d('+x+'px,'+y.toFixed(3)+'px,0)'
   function interrupt(){
@@ -1091,7 +1101,15 @@ async function starfield(defaultImage, preview = false) {
     flight=null
     return [a[0]+(b[0]-a[0])*(phase-i),a[1]+(b[1]-a[1])*(phase-i)]
   }
+  function cancelPendingRail(){
+    if(railFrame)cancelAnimationFrame(railFrame)
+    railFrame=0
+    pendingRow=null
+  }
   function dismissRail(){
+    if(!pendingRow&&!row)return
+    cancelPendingRail()
+    document.removeEventListener('scroll',dismissRail,true)
     if(!row)return
     if(flight){
       const x=flight.x
@@ -1119,7 +1137,23 @@ async function starfield(defaultImage, preview = false) {
     const next=e.target.closest(followRow)
     if(!next&&row&&e.target.closest('#app-shell-sidebar nav')&&Math.abs(e.clientY-goal-8)<34)return
     if(!next || e.buttons || next.matches(':disabled,[aria-disabled=true],[inert] *,[aria-hidden=true] *'))return dismissRail()
-    if(next===row)return
+    if(next===row)return cancelPendingRail()
+    if(next===pendingRow&&e.type!=='focusin')return
+    if(!pendingRow&&!row)
+      document.addEventListener('scroll',dismissRail,{capture:true,passive:true,once:true,signal:events.signal})
+    pendingRow=next
+    if(e.type==='focusin'){
+      if(railFrame)cancelAnimationFrame(railFrame)
+      return placeRail()
+    }
+    if(!railFrame)railFrame=requestAnimationFrame(placeRail)
+  }
+  // Only measure the row the pointer actually reached by the next paint.
+  function placeRail(){
+    railFrame=0
+    const next=pendingRow
+    if(!next?.isConnected||!enabledMotion()||!next.matches(followRow)||
+      next.matches(':disabled,[aria-disabled=true],[inert] *,[aria-hidden=true] *'))return dismissRail()
     const box=next.getBoundingClientRect()
     if(box.width<80||box.height<18||box.height>92)return dismissRail()
     const [y,velocity]=interrupt(), x=Math.round(box.left+4)
@@ -1128,9 +1162,11 @@ async function starfield(defaultImage, preview = false) {
     if(row && Math.abs(y-goal)<=175)fly(x,y,velocity)
     if(!row)rail.setAttribute('data-show','')
     row=next
+    pendingRow=null
   }
   function leave(e){
-    if(!row||row.contains(e.relatedTarget instanceof Node?e.relatedTarget:null))return
+    const target=pendingRow||row
+    if(!target||target.contains(e.relatedTarget instanceof Node?e.relatedTarget:null))return
     if(!e.relatedTarget?.closest?.(followRow)&&!(e.type==='pointerout'&&e.relatedTarget?.matches?.('#app-shell-sidebar nav')))dismissRail()
   }
   const presses=new Map(),surfaces=new Map(),departures=new Map()
@@ -1477,8 +1513,10 @@ async function starfield(defaultImage, preview = false) {
     scheduleBackings()
   }
   const sizes=new ResizeObserver(scheduleBackings)
-  const relevant='[data-thread-scroll-footer],[data-thread-composer-backdrop],'+composer
-  function concernsEditor(nodes){
+  const footerMarkers='[data-thread-scroll-footer],[data-thread-composer-backdrop]'
+  const relevant=footerMarkers+','+composer
+  function concernsEditor(nodes,root){
+    let match
     for(let i=0;i<nodes.length;i++){
       const node=nodes[i]
       if(node.nodeType!==1)continue
@@ -1486,17 +1524,18 @@ async function starfield(defaultImage, preview = false) {
         if(!node.isConnected)return true
         continue
       }
-      if(node.matches(relevant)||(node.firstElementChild&&node.querySelector(relevant)))return true
+      if(!match)match=root.closest?.('[data-thread-composer-backdrop]')?relevant:footerMarkers
+      if(node.matches(match)||(node.firstElementChild&&node.querySelector(match)))return true
     }
     return false
   }
   const layouts=new MutationObserver(records=>{
     if(!disposed)reconcileDocks(records)
     for(const item of surfaces.values())if(!item.node.isConnected)closeSurface(item)
-    if(row&&!row.isConnected)dismissRail()
+    if((row&&!row.isConnected)||(pendingRow&&!pendingRow.isConnected))dismissRail()
     if(disposed||!active||structureDirty)return
     for(const record of records){
-      if(record.type==='attributes'||concernsEditor(record.addedNodes)||concernsEditor(record.removedNodes))
+      if(record.type==='attributes'||concernsEditor(record.addedNodes,record.target)||concernsEditor(record.removedNodes,record.target))
         return structureChanged()
     }
   })
@@ -2120,7 +2159,7 @@ async function starfield(defaultImage, preview = false) {
     document.addEventListener('visibilitychange',()=>{if(document.hidden)endSceneFade()},opts)
     for(const type of ['pointerover','focusin'])document.addEventListener(type,follow,opts)
     for(const type of ['pointerout','focusout'])document.addEventListener(type,leave,opts)
-    for(const type of ['scroll','pointercancel','dragstart','visibilitychange'])document.addEventListener(type,dismissRail,opts)
+    for(const type of ['pointercancel','dragstart','visibilitychange'])document.addEventListener(type,dismissRail,opts)
     window.addEventListener('blur',dismissRail,{signal:events.signal})
     window.addEventListener('resize',dismissRail,opts)
     window.addEventListener('resize',scheduleBackings,opts)

@@ -1,5 +1,8 @@
 /* Scope the native tokens to host UI, never to the document root. */
-@scope (
+/* Put tokens directly on the same UI roots. Keep broad pseudo selectors
+   outside the relational scope to avoid re-styling the transcript on edits. */
+:where(
+
   html[data-summit] :is(.settings-dialog,[data-settings-panel],.settings-dialog-content,
     .flex.h-full.min-h-0.flex-col.bg-surface:has(section[data-environment-section]),
     [class~="group/settings"][data-density],[data-settings-search-root],
@@ -61,10 +64,7 @@
   ):not([hidden],[hidden] *,[data-library-card-artwork] *,[data-space-preview-stage] *,
     [data-code-block-source] *,[data-pierre-editor-surface] *,[data-review-path][data-editor-search-surface] *,
     [data-codex-terminal] *,.monaco-editor *,.cm-editor *,.xterm *,.space-preview-paper *,.react-colorful *)
-) to ([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],
-      [data-codex-terminal],[data-pierre-editor-surface],[data-editor-search-surface][data-review-path],diffs-container,
-      [data-space-preview-stage],[data-library-card-artwork],.space-preview-paper,.react-colorful,[data-site-preview],pre,code,kbd,svg) {
-  :scope {
+):not(:root) {
     color-scheme: var(--sum-pref-scheme);
     --pref-line: color-mix(in srgb,var(--sum-pref-accent) 24%,var(--sum-pref-panel));
     --pref-soft: color-mix(in srgb,var(--sum-pref-accent) 8%,var(--sum-pref-panel));
@@ -236,11 +236,74 @@
     accent-color: var(--sum-pref-accent);
     scrollbar-color: var(--pref-track) transparent;
   }
+/* Static roots keep transcript edits local. */
+@scope (
+  html[data-summit] :is(.settings-dialog,[data-settings-panel],.settings-dialog-content,
+    [class~="group/settings"][data-density],[data-settings-search-root],
+    [data-settings-nav-scroll-container],
+    [data-settings-nav-scroll-container] [data-theme]),
+  /* These are the painted controls, not the full-screen portal or backdrop. */
+  html[data-summit] :is(
+    [role=menu],[role=listbox],[role=alertdialog],[role=dialog],[role=tooltip],dialog[open],
+    [data-radix-menu-content],[data-radix-menubar-content],[data-slot=popover-content],
+    [class^="MenuList-"],[class*=" MenuList-"],[data-content-search-overlay],
+    [class~="rounded-[var(--radius-suggestion-menu,var(--radius-2xl))]"],
+    [data-popcorn-header-surface],
+    [data-radix-popper-content-wrapper] > :is(.bg-surface-elevated,.bg-surface-elevated-secondary,[data-side]),
+    [class~="[--combobox-list-max-height:20rem]"],[class~="shadow-(--menu-box-shadow)"],
+    [class~="shadow-[var(--menu-stroke),var(--shadow-2xl)]"],[data-file-tree-context-menu-root],
+    [class^="Popover-"],[class*=" Popover-"],[class^="Tooltip-"],[class*=" Tooltip-"],
+    [class^="Modal-"],[class*=" Modal-"],[class*="chatgptConfirmationSurface-"],[class*="voicePickerSurface-"],
+    [data-sonner-toast],[data-sonner-toast] [class*="notice-"],[data-sonner-toaster],
+    [data-sonner-toast] :is([class^="surface-"],[class*=" surface-"],[class*="statusSurface-"])[data-theme],
+    .command-menu-dialog,.unified-search-dialog,.unified-search-surface,[cmdk-root],[data-cmdk-root],
+    [data-desktop-search],[data-content-search-bar],[data-search-tabs],[data-search-options],
+    [data-model-picker-view],[data-model-picker-list],[data-composer-overlay-floating-ui],
+    [data-composer-model-picker],[data-sidebar-sticky-heading],[data-sidebar-thread-drag-overlay],
+    [data-mention-list-scroll-area],[data-mention-section-id],[data-request-input-other-row],
+    [data-right-panel-composer-overlay-content],.reply-chain-sheet,[data-text-file-editor-selection-toolbar],
+    [data-viewer-header-overflow-content],[data-codex-branch-create-dialog],
+    [data-thread-user-message-navigation-tooltip-preview],[data-app-shell-tab-drag-preview],
+    [data-codex-approval-surface],[data-codex-composer-request],[data-codex-composer-request-navigation],
+    [data-composer-request-card],[data-composer-attachment-pill],[data-mcp-confirmation-chip],
+    [data-mcp-form-field],[data-mcp-form-choices],[data-mcp-app-loading],[data-mcp-app-inline-surface],
+    [data-mcp-form-file-drop],[data-mcp-app-navigation-controls],[data-mcp-app-disclosure],
+    [data-mcp-app-side-panel-frame-container],[data-codex-find-input],[data-chat-title-menu],
+    [data-menu-row-content][data-theme],[role^=menuitem][data-theme],[cmdk-item][data-theme],
+    [role=option][data-theme],[data-radix-menu-content] [data-theme],
+    [data-app-shell-floating-left-panel],[data-plugin-contextual-navigation],[data-plugin-contextual-sidebar],
+    [data-app-shell-inline-page-header],[data-app-shell-page-header],[data-app-shell-header-toolbar],
+    [class~="@container/page-grid"],[data-app-shell-main-banner],
+    [data-sidebar-navigation-root]:not([data-settings-nav-scroll-container] *),
+    [data-app-shell-page-sidebar],.sidebar-item[data-automation-id],
+    [data-activity-id],[data-activity-inline-preview],[data-activity-row],[data-activity-redesign],
+    [data-scheduled-tasks-main],[data-automation-card],[data-automation-receipt],[data-projects-rows],[data-projects-header],
+    [data-pull-request-wide-layout],[data-pull-request-page-heading],[data-pull-request-metadata-row],
+    [class~="@container-size/pr-page"],[data-connection-key],[data-library-item-title],[data-quick-chat-control],
+    [data-library-date-heading],[data-space-home-header],[data-appgen-row],[data-sites-usage-summary],
+    [data-agent-editor-scroll],[data-profile-scroll],[data-archived-chat-unarchive],
+    [class~="[--sectioned-page-leading-inset:0.5rem]"],[class~="[--detail-page-inline-inset:var(--padding-row-x)]"],
+    [class~="@container/app-shell-detail-panel"],
+    [class~="group/home-composer-layout"],[data-home-feed-viewport],[data-home-suggestion-group],
+    [data-home-ambient-suggestions],[data-home-beacon-banner],[data-home-below-composer],
+    [data-onboarding-welcome-pane],[data-onboarding-layout],[data-floating-chat-surface],
+    [data-new-tab-scroll-root],[data-workspace-file-tree],[data-file-blame-details],
+    [data-app-shell-page-sidebar] .sidebar-item[data-theme],[data-plugin-contextual-navigation] .sidebar-item[data-theme],
+    [data-home-feed-composer],[data-home-onboarding-region],[data-quick-chat-presentation],
+    [data-browser-sidebar-toolbar],[data-browser-sidebar-address-input],[data-browser-comment-editor-surface],
+    [data-browser-comment-editor-tray-surface],[data-review-comment-card],[data-review-suggestion],
+    [data-artifact-review-bar],[data-artifact-search-surface],header[data-viewer-placement],header[data-page-toolbar]
+  ):not([hidden],[hidden] *,[data-library-card-artwork] *,[data-space-preview-stage] *,
+    [data-code-block-source] *,[data-pierre-editor-surface] *,[data-review-path][data-editor-search-surface] *,
+    [data-codex-terminal] *,.monaco-editor *,.cm-editor *,.xterm *,.space-preview-paper *,.react-colorful *)
+) to ([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],
+      [data-codex-terminal],[data-pierre-editor-surface],[data-editor-search-surface][data-review-path],diffs-container,
+      [data-space-preview-stage],[data-library-card-artwork],.space-preview-paper,.react-colorful,[data-site-preview],pre,code,kbd,svg) {
   :is(button,a,label,textarea,input,select,h1,h2,h3,.font-sans,.font-openai-sans,[role=option],[role^=menuitem],[contenteditable=true]):not(.font-mono,.font-mono *,code *,pre *,kbd *,[data-codex-shortcut-capture],.codicon) {font-family:var(--sum-pref-font) !important}
   :is(input,textarea,select,[contenteditable=true]):not([type=color],[type=range]) {
     caret-color: var(--sum-pref-accent);
   }
-  :is(input,textarea)::placeholder {color: var(--sum-hint)}
+  :is(input,textarea) {--sum-field-hint:1}
   :is(a[href],button)[data-variant]:is([data-color=primary],[data-color=secondary],[data-color=accent]) {
     --button-ring-color: var(--sum-pref-accent);
     --button-text-color: var(--sum-text);
@@ -291,4 +354,86 @@
     }
     [role=checkbox][data-state]:is(:disabled,[aria-disabled=true],[data-disabled]) {opacity: .55}
   }
+}
+/* Structural controls. Restrict the flag to verified hosts and stop its
+   inheritance at the same boundaries as the static control scope. */
+:where(html[data-summit] :is([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],
+      [data-codex-terminal],[data-pierre-editor-surface],[data-editor-search-surface][data-review-path],diffs-container,
+      [data-space-preview-stage],[data-library-card-artwork],.space-preview-paper,.react-colorful,[data-site-preview],pre,code,kbd,svg)) { --sum-struct-ui:initial }
+:where(html[data-summit] :is(.flex.h-full.min-h-0.flex-col.bg-surface:has(section[data-environment-section]),
+    .sidebar-navigation:has([data-settings-nav-scroll-container]),
+    .flex.h-full.min-h-0.flex-col[class~="electron:bg-surface"]:has([class~="group/settings"][data-density],[data-settings-search-root])),
+  html[data-summit] :is(.rounded-xl:has(> [data-thumbnail-frame]),
+    [role=toolbar].bg-surface-elevated-secondary:has([data-text-toolbar-divider]),
+    .flex.h-full.flex-col.bg-surface:has(#automation-detail-panel-title)):not([hidden],[hidden] *,[data-library-card-artwork] *,[data-space-preview-stage] *,
+    [data-code-block-source] *,[data-pierre-editor-surface] *,[data-review-path][data-editor-search-surface] *,
+    [data-codex-terminal] *,.monaco-editor *,.cm-editor *,.xterm *,.space-preview-paper *,.react-colorful *)
+) { --sum-struct-ui:1 }
+@scope (html[data-summit] :is(.flex.h-full.min-h-0.flex-col.bg-surface,.sidebar-navigation,.flex.h-full.min-h-0.flex-col[class~="electron:bg-surface"],.rounded-xl,[role=toolbar].bg-surface-elevated-secondary,.flex.h-full.flex-col.bg-surface)) to ([data-theme]:not([data-settings-nav-scroll-container] *),.monaco-editor,.cm-editor,.xterm,[data-code-block],
+      [data-codex-terminal],[data-pierre-editor-surface],[data-editor-search-surface][data-review-path],diffs-container,
+      [data-space-preview-stage],[data-library-card-artwork],.space-preview-paper,.react-colorful,[data-site-preview],pre,code,kbd,svg) {
+ @container style(--sum-struct-ui: 1) {
+  :is(button,a,label,textarea,input,select,h1,h2,h3,.font-sans,.font-openai-sans,[role=option],[role^=menuitem],[contenteditable=true]):not(.font-mono,.font-mono *,code *,pre *,kbd *,[data-codex-shortcut-capture],.codicon) {font-family:var(--sum-pref-font) !important}
+  :is(input,textarea,select,[contenteditable=true]):not([type=color],[type=range]) {
+    caret-color: var(--sum-pref-accent);
+  }
+  :is(input,textarea) {--sum-field-hint:1}
+  :is(a[href],button)[data-variant]:is([data-color=primary],[data-color=secondary],[data-color=accent]) {
+    --button-ring-color: var(--sum-pref-accent);
+    --button-text-color: var(--sum-text);
+    --button-text-color-hover: var(--sum-text);
+    --button-background-color: var(--pref-soft);
+    --button-background-color-hover: var(--pref-hover);
+    --button-background-color-active: var(--sum-pref-selected);
+    --button-border-color: var(--pref-line);
+    --button-border-color-hover: var(--pref-strong);
+    color: var(--button-text-color);
+  }
+  :is(a[href],button)[data-variant=ghost][data-color=danger] {
+    color: var(--sum-pref-danger);
+  }
+  :is(a[href],button):is([data-variant=ghost],[data-variant=transparent],[data-variant=outline]):is([data-color=primary],[data-color=secondary],[data-color=accent]) {
+    --button-background-color: var(--sum-hover);
+    --button-text-color: var(--sum-secondary);
+  }
+  :is(a[href],button)[data-variant=solid]:is([data-color=primary],[data-color=accent]) {
+    --button-background-color: var(--sum-pref-accent);
+    --button-background-color-hover: color-mix(in srgb,var(--sum-pref-accent) 92%,var(--sum-pref-on));
+    --button-background-color-active: color-mix(in srgb,var(--sum-pref-accent) 84%,var(--sum-pref-on));
+    --button-text-color: var(--sum-pref-on);
+    --button-text-color-hover: var(--sum-pref-on);
+  }
+  /* Tint the track and thumb only, keeping the native hit box and travel. */
+  @media (forced-colors:none) {
+    button[role=switch][data-state] > span[aria-hidden=true][data-state] {
+      background-color: var(--pref-track) !important;
+      border-color: transparent !important;
+    }
+    button[role=switch][data-state=checked] > span[aria-hidden=true][data-state] {
+      background-color: var(--sum-pref-accent) !important;
+    }
+    button[role=switch][data-state] > span[aria-hidden=true][data-state] > span[data-state] {
+      background-color: var(--sum-pref-panel) !important;
+    }
+    button[role=switch][data-state=checked] > span[aria-hidden=true][data-state] > span[data-state] {
+      background-color: var(--sum-pref-on) !important;
+    }
+    [role=checkbox][data-state] {border-color: var(--pref-strong);border-radius: 5px}
+    [role=radio][data-state]:has(> [class*="RadioIndicator-"]) {border-radius: 50%}
+    [role=checkbox]:is([data-state=checked],[data-state=indeterminate]) {
+      background-color: var(--sum-pref-accent);
+      border-color: var(--sum-pref-accent);
+      color: var(--sum-pref-on);
+      --gray-0: var(--sum-pref-on);
+    }
+    [role=checkbox][data-state]:is(:disabled,[aria-disabled=true],[data-disabled]) {opacity: .55}
+  }
+ }
+}
+
+
+/* The originating control is the style container for its placeholder.
+   Only fields admitted by the scope above opt in, including its exclusions. */
+@container style(--sum-field-hint: 1) {
+  :is(input,textarea)::placeholder {color: var(--sum-hint)}
 }

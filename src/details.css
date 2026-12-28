@@ -89,6 +89,12 @@ html[data-summit] [data-pierre-editor-surface] {
 html[data-summit][data-theme=dark] [data-pierre-editor-surface] {color-scheme:dark}
 html[data-summit][data-theme=light] [data-pierre-editor-surface] {color-scheme:light}
 
+/* The menu item paints the hover/focus fill behind the rounded power
+   track. Round only its paint; leave the movable thumb and ring unclipped. */
+html[data-summit] [data-reasoning-slider]:is([role=menuitem],[role=menuitemcheckbox]) {
+  border-radius:999px !important;
+}
+
 /* Keep both strokes in sync with the label, including its alpha.
    The host container query still hides both rules on narrow threads. */
 html[data-summit] [class~="@container/divider"].text-secondary {
