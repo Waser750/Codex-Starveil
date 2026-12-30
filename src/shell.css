@@ -19,7 +19,9 @@
       [class^="Popover-"],[class*=" Popover-"],[class^="Tooltip-"],[class*=" Tooltip-"],
       [data-thread-user-message-navigation-tooltip-preview],[data-app-shell-tab-drag-preview],
       [data-sonner-toast] [class*="notice-"],[data-sonner-toast][data-styled=true]:is(:not([data-type]),[data-type=normal],[data-type=default])
-  ):not(.settings-dialog,[data-command-menu-variant=standalone].contents) {
+  ):not(.settings-dialog,[data-command-menu-variant=standalone].contents,
+    /* The unstyled tooltip/dialog slot only positions the rounded message preview. */
+    :where(.outline-hidden:has(> [data-thread-user-message-navigation-tooltip-preview]))) {
     background-color: var(--sum-pref-panel) !important;
     border-color: var(--pref-line,var(--sum-line)) !important;
     outline-color: var(--pref-line,var(--sum-line));
@@ -200,5 +202,30 @@
     --trees-search-bg-override: var(--sum-pref-card);
     --trees-search-fg-override: var(--sum-text);
     --trees-font-family-override: var(--sum-pref-font);
+  }
+}
+
+/* Only the decorative desktop backing, never focus rings or resize handles. */
+html[data-summit] [data-app-shell-surface-backing]::after {
+  outline: none !important;
+}
+
+/* Let messages scroll under the transparent thread header. Borrow only the
+   main pane's reserved space, leaving the app menu and sibling panels alone. */
+html[data-summit] main[data-app-shell-main-surface=default] > div[class~="pt-(--app-shell-header-height)"] {
+  --sum-toolbar-space: var(--app-shell-header-height,var(--height-toolbar,0px));
+}
+html[data-summit] main[data-app-shell-main-surface=default] > div > [data-app-shell-main-pane]:has(> [class~="mt-(--app-shell-main-content-frame-top-offset)"] > div > [data-app-shell-focus-area=main] [class~="group/thread-scroll-layout"][class~="pt-(--thread-scroll-edge)"] > .thread-scroll-container):not(:has([data-app-shell-tab-row])) {
+  margin-top: calc(0px - var(--sum-toolbar-space,0px)) !important;
+  & > [class~="mt-(--app-shell-main-content-frame-top-offset)"] {
+    margin-top: 0 !important;
+    --sum-scroll-inset: calc(var(--sum-toolbar-space,0px) + var(--app-shell-main-content-frame-top-offset,0px));
+    & > div > [data-app-shell-focus-area=main] [class~="group/thread-scroll-layout"][class~="pt-(--thread-scroll-edge)"] {
+      --thread-scroll-edge: 0px;
+      & > .thread-scroll-container {
+        padding-top: calc(var(--body-y,var(--thread-content-top-inset,0px)) + var(--sum-scroll-inset)) !important;
+        scroll-padding-top: calc(var(--focus-y,0px) + var(--sum-scroll-inset)) !important;
+      }
+    }
   }
 }
