@@ -51,6 +51,10 @@ def test(old, dist, faults):
         old_link = digest(desktop)
         args = [current, "/S", "/TESTONLY"]
         initial = snapshot()
+        # Only pre-updater releases need to create a link. Existing links belong to the user.
+        had_updater = "update.pyw" in before
+        assert link.exists() == had_updater
+        old_update_link = link.read_bytes() if had_updater else None
         if faults:
             sky = home / "sky.js"
             original = sky.read_bytes()
@@ -60,17 +64,22 @@ def test(old, dist, faults):
             sky.write_bytes(original)
             with (home / "runtime/python314.dll").open("rb"):
                 run(args, 4)
-            link.write_bytes(b"another link")
-            run(args, 3)
-            assert link.read_bytes() == b"another link"
-            link.unlink()
+            if not had_updater:
+                link.write_bytes(b"another link")
+                run(args, 3)
+                assert link.read_bytes() == b"another link"
+                link.unlink()
             # Windows denies replacement of an open file. Earlier writes must roll back.
             with (home / "Uninstall.exe").open("rb"):
                 run(args, 2)
-            assert snapshot() == initial and not link.exists()
-            print("PASS edits, busy runtime, foreign link and partial update rollback")
+            assert snapshot() == initial and link.exists() == had_updater
+            if had_updater:
+                assert link.read_bytes() == old_update_link
+            print("PASS edits, busy runtime, link protection and partial update rollback")
         run(args)
         assert all(digest(home / n) == h for n, h in expected.items())
+        if had_updater:
+            assert link.read_bytes() == old_update_link
         assert digest(desktop) == old_link and extra.read_bytes() == b"user content"
         assert ('-I -B -X utf8 "' + str(home / 'update.pyw') + '"').encode('utf-16-le') in link.read_bytes()
         run([home / "runtime/pythonw.exe", "-I", "-B", "-X", "utf8", home / "launch.pyw", "--self-test"])
@@ -85,7 +94,7 @@ def test(old, dist, faults):
             time.sleep(.1)
         time.sleep(.5)
         assert list(home.iterdir()) == [extra] and not menu.exists() and not desktop.exists()
-        print("PASS direct upgrade, shortcut retention, new update link, self-test, downgrade guard and uninstall", old.name)
+        print("PASS direct upgrade, shortcut retention, update link, self-test, downgrade guard and uninstall", old.name)
 
 
 if __name__ == "__main__":

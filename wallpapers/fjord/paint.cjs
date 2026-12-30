@@ -105,8 +105,18 @@ function range(id,crags,fill,light,dark,detail){
   if(L[1]<y||R[1]<y)continue
   const s=x>920?-1:1,h=Math.min(823-y,Math.max(x-L[0],R[0]-x)*1.8)*(.8+r()*.32)
   const fin=ridge([[x,y],[x-.08*s*h,y+.19*h],[x-.22*s*h,y+.23*h],[x-.28*s*h,y+.49*h],[x+h*s*.36,y+h]],.17,6)
-  paint(line(fin.concat([[x+h*s*.96,y+.84*h],[x+s*h*.38,y+h*.36],[x,y-16]]))+'Z',light,.21)
-  paint(line(fin.concat([[x-s*h*.94,y+.72*h],[x-s*h*.32,y+.48*h],[x,y-15]]))+'Z',dark,.47)
+  // Only the broken crest is a visible join. Close both faces outside a
+  // feathered footprint so no straight base cuts across the neighbouring ridge.
+  // Keep this pass deterministic without advancing the landscape RNG.
+  for(const [dir,col,alpha] of [[s,light,.21],[-s,dark,.47]]){
+   const key='slope-'+id+'-'+i+(dir>0?'-r':'-l')
+   const span=dir>0?R[0]-x:x-L[0]
+   const width=Math.min(h*.76,span*1.08)
+   defs+='<radialGradient id="'+key+'" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate('+pt(x,y)+') scale('+p(width,h*.98)+')">'+
+    [[0,1],[.19,.97],[.4,.75],[.61,.38],[.83,.07],[1,0]].map(([t,a])=>'<stop offset="'+t+'" stop-color="'+col+'" stop-opacity="'+a+'"/>').join('')+'</radialGradient>\n'
+   const edge=x+dir*(h+8)
+   paint(line(fin.concat([[edge,y+h+3],[edge,y-h-3],[x,y-h-3]]))+'Z',u(key),alpha)
+  }
   for(let k=0;k<detail*11;k++){
    const t=r()**1.3, u=k%4===0?-1:1
    const px=x+h*t*.56*s*u,py=y+h*(t*.45-.055+r()*.12)
@@ -189,11 +199,27 @@ strand([[-40,683],[182,731],[321,777],[552,763],[894,827]],'#102840',true,18)
 strand([[1960,694],[1878,675],[1641,759],[1534,776],[1381,799],[1196,830]],'#0d2537',true,18)
 strand([[-25,677],[115,708],[223,732],[329,787],[493,823],[575,828],[678,865]],'#082139',true,43)
 strand([[1960,691],[1784,783],[1649,804],[1615,837],[1582,846],[1447,867]],'#092138',true,33)
-for(const [x,y,w] of [[505,806,65],[1256,817,71],[1562,794,122],[1698,797,63]])for(let i=0;i<10;i++){
- const X=x+r()*w,Y=y+vary(12),a=.58+r()*.56
- paint('M'+pt(X-6,Y+3)+'v-5l5 -3 5 2 1 6Z','#0d1926',.8)
- lamp(X,Y,y+40,a)
+// Separate the silhouettes, halos and window lights. Keep the random
+// stream aligned with the old scene, including the ripples on the water.
+const village=[]
+for(const [x,y,w] of [[505,806,65],[1256,817,71],[1562,794,122],[1698,797,63]]){
+ for(let i=0;i<10;i++){
+  const X=x+r()*w,Y=y+vary(12),a=.58+r()*.56
+  // Keep the original hillside clusters. Close pairs read as windows
+  // in a single cottage, with one roof and two independent lights.
+  const reflections=Array.from({length:7},(_,t)=>[X+vary(7),y+40+t*a*2+4*r(),(1+r()*5)*a])
+  if(X>1758||village.some(h=>Math.hypot(X-h.X,Y-h.Y)<4.5))continue
+  const roof=!village.some(h=>Math.abs(X-h.X)<10&&Math.abs(Y-h.Y)<7)
+  village.push({X,Y,a,reflections,roof})
+ }
 }
+for(const {X,Y,roof} of village)if(roof)
+ paint('M'+pt(X-6,Y+3)+'v-5l5 -3 5 2 1 6Z','#0d1926',.8)
+for(const {X,Y,a,reflections} of village){
+ for(const [x,y,w] of reflections)ellipse(x,y,w,.58,u('warm'),.76)
+ ellipse(X,Y,11*a,9*a,u('warm'),.73)
+}
+for(const {X,Y,a} of village)ellipse(X,Y,1.5*a,.98*a,'#ffe4b2',Math.min(1,a))
 
 // A tiny fishing cabin on the outer jetty.
 paint('M1446 868L1495 858H1633L1696 871Z','#071b2a')

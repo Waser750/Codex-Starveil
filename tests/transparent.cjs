@@ -42,7 +42,7 @@ async function run() {
               </div><div id="foot">输入消息</div>
             </div>
           </div></div></div>
-        </div><div id="right"></div></div>
+        </div><aside id="right"></aside></div>
       </main></div></body></html>`)
     if (process.env.STARVEIL_NATIVE_CSS) {
       await page.evaluate(css => {
@@ -62,7 +62,8 @@ async function run() {
       }, scene)
       for (const [width, pad, margin, edge, skip] of [
         [1220,46,0,0], [460,0,46,0], [930,52,0,20], [860,0,0,20],
-        [720,46,0,0,'tabs'], [820,0,46,0,'compact'], [900,46,0,0,'other']
+        [720,46,0,0,'tabs'], [820,0,46,0,'compact'], [900,46,0,0,'other'],
+        [920,46,0,0,'split'], [740,0,46,0,'split'], [920,46,0,0,'retained']
       ]) {
         await page.setViewportSize({ width, height: 680 })
         const state = await page.evaluate(({pad, margin, edge, skip}) => {
@@ -77,6 +78,10 @@ async function run() {
           q('row').toggleAttribute('data-app-shell-tab-row', skip === 'tabs')
           q('layout').classList.toggle('pt-(--thread-scroll-edge)', skip !== 'compact')
           q('focus').dataset.appShellFocusArea = skip === 'other' ? 'right-panel' : 'main'
+          const side = q('right')
+          if (skip === 'split' || skip === 'retained') side.dataset.appShellFocusArea = 'right-panel'
+          else delete side.dataset.appShellFocusArea
+          side.inert = skip === 'retained'
           s.scrollTop = 0
           const start = y('text')
           s.scrollTop = start - 26
@@ -84,9 +89,9 @@ async function run() {
             parseFloat(getComputedStyle(s).scrollPaddingTop), getComputedStyle(document.querySelector('header')).backgroundColor,
             document.elementFromPoint(s.clientWidth/2, 33)?.id]
         }, {pad, margin, edge, skip})
-        const inset = pad + margin
-        assert.deepEqual(state, [26 + (skip ? inset+edge : 0), 58+inset, 26, 26+pad, 606, 26,
-          28+(skip ? -edge : inset), 'rgba(0, 0, 0, 0)', skip ? (pad ? 'work' : 'pane') : 'text'], [scene,width,state].join(' '))
+        const inset = pad + margin, reserved = skip && skip !== 'retained'
+        assert.deepEqual(state, [26 + (reserved ? inset+edge : 0), 58+inset, 26, 26+pad, 606, 26,
+          28+(reserved ? -edge : inset), 'rgba(0, 0, 0, 0)', reserved ? (pad ? 'work' : 'pane') : 'text'], [scene,width,state].join(' '))
         if (width === 460 && process.env.STARVEIL_SHOT) await page.screenshot({path: process.env.STARVEIL_SHOT+scene+'.png',clip:{x:0,y:0,width,height:158}})
         await page.locator('#action').click({trial:true,timeout:2000})
       }

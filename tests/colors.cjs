@@ -60,6 +60,33 @@ function dominant(hex, channel) {
   assert.ok(primary > Math.max(...rgb) + 20, 'Wrong dominant channel for ' + hex)
 }
 
+// Include both saved states. Comparing pixels alone cannot detect a re-encoded file.
+async function records(page) {
+  return page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('codex-starveil-v2', 1)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const req = db.transaction('skin').objectStore('skin').getAll()
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      for (const record of data) {
+        for (const profile of [record, ...Object.values(record.profiles || {})]) {
+          if (profile.image instanceof Blob) {
+            const hash = await crypto.subtle.digest('SHA-256', await profile.image.arrayBuffer())
+            profile.image = { size: profile.image.size, sha256: Array.from(new Uint8Array(hash)) }
+          }
+        }
+      }
+      return data
+    } finally { db.close() }
+  })
+}
+
 async function test(page, issues) {
   const ui = s => page.locator('#summit-controls').locator(s)
   const read = () => snapshot(page)
@@ -138,10 +165,15 @@ async function test(page, issues) {
   // same offline origin with the new version to exercise the real IndexedDB path.
   const priorBundle = process.env.STARVEIL_OLD_BUNDLE
   const bundle = new URL('sky.js', preview).href
+  const verifyBundle = async file => {
+    const expected = require('node:fs').readFileSync(file, 'utf8').trim()
+    assert.ok(await page.evaluate(src => starfield.toString() === src, expected), 'Wrong bundle loaded')
+  }
   if (priorBundle) await page.route(bundle, route => route.fulfill({
     path: path.resolve(priorBundle), contentType: 'application/javascript'
   }))
   await page.goto(preview)
+  if (priorBundle) await verifyBundle(priorBundle)
   await open('fjord')
   if (process.argv.includes('--screenshots')) {
     const capture = async name => {
@@ -240,9 +272,18 @@ async function test(page, issues) {
     console.log('PASS ' + scene + ': default, red/blue extraction, manual hex, four overrides, restore')
   }
   await save()
+  const oldRecords = await records(page)
+  assert.equal(oldRecords.length, 2)
+  const current = oldRecords[0]
+  for (const profile of [current, ...Object.values(current.profiles)]) {
+    assert.ok(profile.image.size > 0 && profile.image.sha256.length === 32)
+  }
   if (priorBundle) await page.unroute(bundle)
   await page.reload()
   await open('snow')
+  await verifyBundle(path.resolve(__dirname, '..', 'sky.js'))
+  assert.deepEqual(await records(page), oldRecords)
+  console.log('PASS four wallpaper SHA-256s, current and previous records unchanged')
   const verifyProfiles = async () => {
     for (const scene of scenes) {
       await visit(scene)

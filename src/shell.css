@@ -1,10 +1,14 @@
 /* The wrapper of a Radix popup, the toast stack and the composer anchor are
    positioning boxes. Paint their children so animations and hit areas stay native. */
-@scope (html[data-summit]) to ([hidden],.monaco-editor,.cm-editor,.xterm,
+:where(html[data-summit] :is([hidden],.monaco-editor,.cm-editor,.xterm,
     [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-code-block-source],
-    [data-pierre-editor-surface],[data-codex-terminal],[data-review-path][data-editor-search-surface]) {
+    [data-pierre-editor-surface],[data-codex-terminal],[data-review-path][data-editor-search-surface])) { --sum-shell:initial }
+:where(html[data-summit]) { --sum-shell:1 }
+@container style(--sum-shell: 1) {
   :is([role=menu],[role=listbox],[role=alertdialog],[role=tooltip],
       [role=dialog]:not(.settings-dialog,.command-menu-dialog,.unified-search-dialog,.contents,
+        /* The shortcut editor switches role in place, before its lazy grid mounts. */
+        :where([data-new-tab-scroll-root] section[aria-labelledby]:has(> div > h3 + button[data-slot=popover-trigger])),
         [data-chatgpt-file-drop-overlay],[data-codex-pricing-overlay],[data-overlay-container]),
       dialog[open]:not(.settings-dialog,.command-menu-dialog,.unified-search-dialog),
       [data-radix-menu-content],[data-radix-menubar-content],[data-slot=popover-content],
@@ -19,7 +23,7 @@
       [class^="Popover-"],[class*=" Popover-"],[class^="Tooltip-"],[class*=" Tooltip-"],
       [data-thread-user-message-navigation-tooltip-preview],[data-app-shell-tab-drag-preview],
       [data-sonner-toast] [class*="notice-"],[data-sonner-toast][data-styled=true]:is(:not([data-type]),[data-type=normal],[data-type=default])
-  ):not(.settings-dialog,[data-command-menu-variant=standalone].contents,
+  ):not([hidden],.settings-dialog,[data-command-menu-variant=standalone].contents,
     /* The unstyled tooltip/dialog slot only positions the rounded message preview. */
     :where(.outline-hidden:has(> [data-thread-user-message-navigation-tooltip-preview]))) {
     background-color: var(--sum-pref-panel) !important;
@@ -177,8 +181,13 @@
   }
   :is([class~="@container/app-shell-detail-panel"].bg-surface,
       .flex.h-full.min-h-0.flex-col.bg-surface:has(#automation-detail-panel-title,[data-file-blame-details],[data-workspace-file-tree]),
-      [data-workspace-file-tree],[data-file-blame-details],[data-browser-comment-editor-surface],
-      [data-browser-comment-editor-tray-surface]) {
+      [data-workspace-file-tree],[data-file-blame-details],
+      /* Annotation viewports and suggestion trays are rectangular. Paint
+         only the native surface, which also owns the animated corners.
+         The legacy editor puts its dropdown fill directly on the host. */
+      [data-browser-comment-editor-surface].bg-token-dropdown-background,
+      [data-browser-comment-editor-surface] > .bg-surface-elevated-secondary,
+      [data-browser-comment-editor-tray-surface] > :is(.bg-surface-elevated,.bg-surface-elevated-secondary)) {
     background-color: var(--sum-pref-panel) !important;
     border-color: var(--sum-line);
   }
@@ -215,9 +224,18 @@ html[data-summit] [data-app-shell-surface-backing]::after {
 html[data-summit] main[data-app-shell-main-surface=default] > div[class~="pt-(--app-shell-header-height)"] {
   --sum-toolbar-space: var(--app-shell-header-height,var(--height-toolbar,0px));
 }
-html[data-summit] main[data-app-shell-main-surface=default] > div > [data-app-shell-main-pane]:has(> [class~="mt-(--app-shell-main-content-frame-top-offset)"] > div > [data-app-shell-focus-area=main] [class~="group/thread-scroll-layout"][class~="pt-(--thread-scroll-edge)"] > .thread-scroll-container):not(:has([data-app-shell-tab-row])) {
+/* Use the native header clearance while a side pane is open. The shell
+   can retain an inactive pane after closing it. Ignore titlebar buttons. */
+html[data-summit] main[data-app-shell-main-surface=default]
+  > div:not(:has(> :is(aside,section)[data-app-shell-focus-area=right-panel]:not([hidden],[inert],[aria-hidden=true])))
+  > [data-app-shell-main-pane]:has(> [class~="mt-(--app-shell-main-content-frame-top-offset)"] > div > [data-app-shell-focus-area=main] [class~="group/thread-scroll-layout"][class~="pt-(--thread-scroll-edge)"] > .thread-scroll-container):not(:has([data-app-shell-tab-row])) {
   margin-top: calc(0px - var(--sum-toolbar-space,0px)) !important;
-  & > [class~="mt-(--app-shell-main-content-frame-top-offset)"] {
+  --sum-under-header: 1;
+}
+/* Keep :has() on the pane itself. A nested selector referring to that
+   condition invalidates the transcript on every virtualized turn update. */
+@container style(--sum-under-header: 1) {
+  [data-app-shell-main-pane] > [class~="mt-(--app-shell-main-content-frame-top-offset)"] {
     margin-top: 0 !important;
     --sum-scroll-inset: calc(var(--sum-toolbar-space,0px) + var(--app-shell-main-content-frame-top-offset,0px));
     & > div > [data-app-shell-focus-area=main] [class~="group/thread-scroll-layout"][class~="pt-(--thread-scroll-edge)"] {

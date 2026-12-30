@@ -1,6 +1,6 @@
 {
   "name": "codex-starveil",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "private": true,
   "description": "Offline preview and artwork tools for Codex Starveil V2",
   "license": "MIT",

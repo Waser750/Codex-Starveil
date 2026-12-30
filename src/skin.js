@@ -302,7 +302,14 @@ async function starfield(defaultImage, preview = false) {
   const diffRow=group('turn-diff-file-row')
   const rightPane=':is(aside,section)[data-app-shell-focus-area="right-panel"]'
   // Desktop mounts this strip in a separate titlebar slot outside the right pane.
-  const rightStrip='[data-app-shell-titlebar] '+group('content-titlebar')+'[data-app-shell-focus-area="right-panel"]:not([aria-hidden=true])'
+  const stripNode=group('content-titlebar')+'[data-app-shell-focus-area="right-panel"]:not([aria-hidden=true])'
+  const rightStrip='[data-app-shell-titlebar] '+stripNode
+  // The shell clips the strip at the leading edge of the native controls.
+  // Paint only that grid cell, not its overlapping parent or individual buttons.
+  const liveStrip=stripNode+':not([hidden],[inert],.invisible)'
+  const selectedChat=':is([data-tab-id^="sidechat:"],[data-tab-id^="sidechat-loading:"]):not([hidden],[inert],[aria-hidden=true]) [role=tab][aria-selected=true]:not([hidden],[inert],[aria-hidden=true])'
+  const stripEdge=tab=>'[data-app-shell-titlebar]:not([data-app-shell-tab-row=true]):has(> [style*="clip-path"] > '+liveStrip+' '+tab+') > [data-app-shell-header-slot=end] > [data-app-shell-control-edge=right]'
+  const stripSurface=':is('+rightStrip+','+stripEdge('[role=tab][aria-selected=true]')+')'
   const visibleLanding='[data-new-tab-scroll-root]:not([hidden],[aria-hidden=true],:is([hidden],[aria-hidden=true],[inert]) [data-new-tab-scroll-root])'
   const summary=':is([data-summary-panel-variant],'+group('summary-panel')+',[data-pip-obstacle="thread-summary-panel"])'
   const summaryRow=':is([data-slot="thread-summary-panel-item"],[data-slot="thread-summary-panel-item-button"],[data-slot="thread-summary-panel-item-link"],[data-summary-row])'
@@ -310,7 +317,9 @@ async function starfield(defaultImage, preview = false) {
   const activeRow=':is([aria-current=page],[data-sidebar-active-conversation=true],[data-sidebar-active-conversation]:not([data-sidebar-active-conversation=false]) [data-sidebar-cycle-item])'
   // Active is distinct from bulk selection. Older rows expose only the wrapper or aria-current.
   const currentThread=':is([data-app-action-sidebar-thread-row],[data-sidebar-cycle-item]:not([data-sidebar-destination],[data-app-action-sidebar-project-row])):not(:disabled,[aria-disabled=true],[data-sidebar-thread-drag-overlay] *):is([data-app-action-sidebar-thread-active=true],:not([data-app-action-sidebar-thread-active])'+activeRow+')'
-  const newTabCard='[data-new-tab-scroll-root] :is(.grid > button,.bg-neutral-soft-alpha)'
+  const shortcutItem='section[role=dialog][aria-labelledby] > .grid > div'
+  const shortcutButton=shortcutItem+' > button[role=checkbox][aria-checked]'
+  const newTabCard='[data-new-tab-scroll-root] :is(.grid > button,.bg-neutral-soft-alpha,'+shortcutButton+')'
   const reply=':is([data-turn-key],[data-chatgpt-conversation-turn],.thread-scroll-container,[data-message-author-role=assistant],.markdown)'
   const outsideUser=':not([data-user-message-bubble],[data-user-message-bubble] *,[data-codex-composer-root] *)'
   // Native resource frames include fractional opacity classes and desktop:dark: variants.
@@ -542,14 +551,25 @@ async function starfield(defaultImage, preview = false) {
   }
   /* The titlebar outlives its tab body. Give every viewer a solid strip by
      default, and use the sidebar tint only for the wallpaper landing page. */
-  html[data-summit] ${rightStrip},
+  html[data-summit] ${stripSurface},
   html[data-summit] [data-app-shell-panel-header] {
     background:rgb(var(--sum-card)) !important;color:var(--sum-text)
   }
-  html[data-summit]:has(${rightPane} ${visibleLanding}) ${rightStrip},
+  html[data-summit]:has(${rightPane} ${visibleLanding}) ${stripSurface},
   html[data-summit] ${rightPane}:has(${visibleLanding}) {
     background:rgb(var(--sum-sidebar)/var(--sum-side)) !important;
     backdrop-filter:none !important
+  }
+  /* Group each transcript turn for painting. Unlike transform/contain,
+     isolation leaves fixed descendants, scroll anchors and overflow alone. */
+  html[data-summit] .thread-scroll-container div[data-turn-key] {
+    isolation:isolate
+  }
+  /* The visible titlebar is a separate slot. A retained side chat in
+     an inactive tab must not affect file, browser or landing tabs. */
+  html[data-summit]:has([data-app-shell-main-pane]:not([data-app-shell-workspace-layout=full],[data-app-shell-right-panel-full-width=true],[hidden],[inert],[aria-hidden=true]) ~ ${rightPane}:not([inert],[hidden],[aria-hidden=true]))
+    :is(:is(${rightStrip},[data-app-shell-titlebar] [data-app-shell-panel-header]):not([aria-hidden=true],[inert],[hidden]):has(${selectedChat}),${stripEdge(selectedChat)}) {
+    background:transparent !important;backdrop-filter:none !important
   }
   html[data-summit] ${rightStrip} [role=tab]:hover {
     background-color:var(--sum-hover) !important
@@ -582,7 +602,7 @@ async function starfield(defaultImage, preview = false) {
     background:transparent !important;backdrop-filter:none !important
   }
   /* Codex also paints an inner tile on hover. Keep one solid surface on the button. */
-  html[data-summit] [data-new-tab-scroll-root] .grid > button > .bg-secondary-soft {
+  html[data-summit] ${newTabCard} > .bg-secondary-soft {
     background:transparent !important
   }
   html[data-summit] [data-new-tab-scroll-root] :is([class*="--viewer-control-height"],.bg-surface-elevated-secondary),
@@ -593,6 +613,16 @@ async function starfield(defaultImage, preview = false) {
   }
   html[data-summit] ${newTabCard}:is(:hover,:focus-visible,:has(:focus-visible,[data-state=open]),[data-state=open]) {
     background:color-mix(in srgb,var(--sum-accent) 15%,rgb(var(--sum-card))) !important
+  }
+  /* Keep native pin icons, drag handles, keyboard focus and sortable transforms. */
+  html[data-summit] [data-new-tab-scroll-root] ${shortcutButton}[aria-checked=true] {
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sum-accent) 46%,transparent) !important
+  }
+  html[data-summit] [data-new-tab-scroll-root] ${shortcutButton} + button:is(:hover,:focus-visible,[aria-pressed=true]) {
+    background:var(--sum-hover) !important;color:var(--sum-accent) !important
+  }
+  html[data-summit] [data-new-tab-scroll-root] ${shortcutButton}:has(+ button[aria-pressed=true]) {
+    box-shadow:inset 0 0 0 1px var(--sum-accent),0 6px 16px #0b142733 !important
   }
   html[data-summit] :is(.markdown,[data-message-author-role=assistant]) {color:var(--sum-text);text-shadow:none}
   html #summit-controls {all:initial;position:fixed;z-index:2147483000;right:22px;top:60px;pointer-events:none;-webkit-app-region:no-drag}
@@ -1190,6 +1220,175 @@ async function starfield(defaultImage, preview = false) {
   const dockSelector='aside[data-app-shell-focus-area="right-panel"]'
   const docks=new Map()
   let split=null
+  // The shell can discard the entire right pane during click. Paint a
+  // bounded, inert impression of visible UI. Never copy form values, chat
+  // drafts, media frames or DOM nodes. No serialization or persistent bitmap.
+  function dockInk(root,part){
+    const box=root.getBoundingClientRect()
+    if(box.width<2||box.height<2||box.width>innerWidth||box.height>innerHeight+2)return
+    const layer=document.createElement('canvas')
+    const ratio=Math.min(devicePixelRatio,2,Math.sqrt(3300000/(box.width*box.height)))
+    layer.width=Math.round(box.width*ratio);layer.height=Math.round(box.height*ratio)
+    layer.inert=true
+    layer.setAttribute('aria-hidden','true')
+    layer.dataset.sumTrail=part
+    Object.assign(layer.style,{position:'fixed',pointerEvents:'none',userSelect:'none',zIndex:'-1',
+      top:box.top+'px',left:box.left+'px',width:box.width+'px',height:box.height+'px'})
+    const ctx=layer.getContext('2d')
+    ctx.scale(ratio,ratio);ctx.translate(-box.left,-box.top)
+    const range=document.createRange(), clear='rgba(0, 0, 0, 0)'
+    let budget=640,chars=9000,probes=320
+    const deadline=performance.now()+(part==='strip'?3:8)
+    function visible(b){
+      return b.width>0&&b.height>0&&b.bottom>box.top&&b.right>box.left&&b.top<box.bottom&&b.left<box.right
+    }
+    function font(s){
+      ctx.font=s.fontStyle+' '+s.fontWeight+' '+s.fontSize+' '+s.fontFamily
+      ctx.fillStyle=s.color
+      ctx.textBaseline='middle'
+      ctx.letterSpacing=s.letterSpacing==='normal'?'0px':s.letterSpacing
+    }
+    function line(node,s){
+      if(chars<=0||!node.length||node.length>16000||!node.data.trim()||--budget<0)return
+      range.selectNodeContents(node)
+      if(!visible(range.getBoundingClientRect()))return
+      font(s)
+      let start=0
+      const rects=range.getClientRects()
+      for(let i=0;i<Math.min(70,rects.length)&&start<node.length&&chars>0;i++){
+        const rect=rects[i]
+        // Find each painted line's last character without probing every glyph.
+        let end=node.length
+        if(i<rects.length-1){
+          let a=start+1,b=end
+          range.setStart(node,start)
+          while(a<b){
+            if(--probes<0)return
+            const m=Math.ceil((a+b)/2)
+            range.setEnd(node,m)
+            if(range.getClientRects().length>1)b=m-1
+            else a=m
+          }
+          end=a
+        }
+        if(visible(rect)){
+          const text=node.data.slice(start,Math.min(start+chars,end)).replace(/[\r\n]/g,'')
+          if(text)ctx.fillText(text,rect.x,rect.y+rect.height/2,rect.width+1)
+          chars-=end-start
+        }
+        start=end
+      }
+    }
+    function paint(el,depth){
+      if(--budget<0||depth>42||el.matches('script,style,link,template,iframe,webview,video,object,embed,textarea,[hidden],[inert],[type=password],[data-private]'))return
+      if((budget&15)===0&&performance.now()>deadline){budget=0;return}
+      // Both native file viewers mark their rendered lines as editable.
+      // Allow only these two editor roots, never a chat composer.
+      if(el.hasAttribute('contenteditable')&&el.contentEditable!=='false'&&
+        !el.matches('.cm-editor .cm-content[data-language=markdown]')&&
+        !(el.matches('pre code [data-content]')&&el.getRootNode().host?.localName==='diffs-container'))return
+      const b=el.getBoundingClientRect(),s=getComputedStyle(el)
+      if(s.visibility!=='visible'||s.display==='none'||+s.opacity<.02||s.webkitTextSecurity&&s.webkitTextSecurity!=='none')return
+      const hasBox=s.display!=='contents'&&b.width>0&&b.height>0
+      if(hasBox&&!visible(b))return
+      ctx.save()
+      ctx.globalAlpha*=+s.opacity
+      if(hasBox){
+        const rad=Math.min(b.width/2,b.height/2,parseFloat(s.borderTopLeftRadius)||0)
+        ctx.beginPath();ctx.roundRect(b.x,b.y,b.width,b.height,rad)
+        if(s.backgroundColor!==clear){ctx.fillStyle=s.backgroundColor;ctx.fill()}
+        if(parseFloat(s.borderTopWidth)&&s.borderTopColor!==clear){
+          ctx.strokeStyle=s.borderTopColor;ctx.lineWidth=parseFloat(s.borderTopWidth);ctx.stroke()
+        }else if(s.boxShadow.includes('inset')&&s.boxShadow.includes('1px')){
+          ctx.strokeStyle=s.boxShadow.match(/rgba?\([^)]+\)/)?.[0]||'rgba(150,170,200,.2)'
+          ctx.lineWidth=1;ctx.stroke()
+        }
+        if(s.overflowX!=='visible'||s.overflowY!=='visible')ctx.clip()
+      }
+      if(el.localName==='input'){
+        if(el.matches(':placeholder-shown')&&el.placeholder){
+          font(getComputedStyle(el,'::placeholder'))
+          ctx.fillText(el.placeholder,b.x+(parseFloat(s.paddingLeft)||0),b.y+b.height/2,b.width)
+        }
+      }else if(el.localName==='svg'){
+        for(const path of el.querySelectorAll('path')){
+          if(--budget<0)break
+          const v=path.getAttribute('d'),m=path.getScreenCTM()
+          if(!v||!m||v.length>2800)continue
+          const ps=getComputedStyle(path)
+          ctx.save();ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f)
+          const shape=new Path2D(v)
+          if(ps.fill!=='none'){ctx.fillStyle=ps.fill;ctx.fill(shape,ps.fillRule)}
+          if(ps.stroke!=='none'){ctx.strokeStyle=ps.stroke;ctx.lineWidth=parseFloat(ps.strokeWidth)||1;ctx.stroke(shape)}
+          ctx.restore()
+        }
+      }else{
+        for(let n=(el.shadowRoot||el).firstChild;n&&budget>0;n=n.nextSibling){
+          if(n.nodeType===1)paint(n,depth+1)
+          else if(n.nodeType===3&&hasBox)line(n,s)
+        }
+      }
+      ctx.restore()
+    }
+    paint(root,0)
+    return layer
+  }
+  let retreat=null
+  function releaseRetreat(r=retreat){
+    if(!r||retreat!==r)return
+    retreat=null
+    clearTimeout(r.timer)
+    for(const layer of r.layers){
+      for(const a of layer.getAnimations())a.cancel()
+      layer.remove()
+      layer.width=layer.height=0
+    }
+  }
+  function playRetreat(state){
+    const r=retreat
+    if(!r||state!==r.state||r.running)return
+    if(!enabledMotion()||document.hidden||!state.pane.isConnected)return releaseRetreat()
+    r.running=true
+    clearTimeout(r.timer)
+    r.timer=setTimeout(()=>releaseRetreat(r),460)
+    try{
+      for(const layer of r.layers){
+        shadow.prepend(layer)
+        const a=layer.animate([{transform:'translateX(0)',opacity:1},{opacity:.78,offset:.48},
+          {transform:'translateX('+state.sign*state.width+'px)',opacity:0}],
+          {id:'summit-slide-away',duration:cfg.motion==='brisk'?215:310,easing:'cubic-bezier(.30,.06,.22,1)',fill:'both'})
+        a.onfinish=a.oncancel=()=>releaseRetreat(r)
+      }
+    }catch{releaseRetreat(r)}
+  }
+  // Only observe the final native click after hit testing. Never capture
+  // the pointer or start a document transition while the button is down.
+  function armRetreat(e){
+    if(!docks.size||!enabledMotion()||document.hidden||e.button!==0||e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented)return
+    const button=e.target.closest?.('button,[role=button]')
+    if(!button||button.closest(':disabled,[aria-disabled=true],[inert],[hidden],[role=dialog],[role=menu],[data-app-shell-tab-drag-preview]'))return
+    if(button.hasAttribute('data-app-shell-workspace-layout-toggle')){
+      if(button.dataset.appShellWorkspaceLayoutToggle!=='main')return
+    }else if(!button.matches('[data-thread-summary-panel-toggle],[data-app-shell-tab-close-button],.conversation-header-control[aria-pressed=true]'))return
+    const bar=button.closest(rightStrip+', [data-app-shell-titlebar] [data-app-shell-panel-header]')
+    if(button.hasAttribute('data-app-shell-tab-close-button')&&(!bar||bar.querySelectorAll('[role=tab]').length!==1))return
+    for(const state of docks.values()){
+      const {side,pane,sign,width}=state
+      if(!width||!sign||!side.isConnected||side.matches('[hidden],[inert],[aria-hidden=true]')||
+        pane.matches('[data-app-shell-right-panel-full-width=true],[data-app-shell-workspace-layout=full],[hidden],[inert]'))continue
+      if(!bar&&!button.matches('[data-app-shell-workspace-layout-toggle],[data-thread-summary-panel-toggle]')&&
+         !button.querySelector('.rotate-180')&&(!side.id||button.getAttribute('aria-controls')!==side.id))continue
+      releaseRetreat()
+      try{
+        const strip=bar||document.querySelector(rightStrip+', [data-app-shell-titlebar] [data-app-shell-panel-header]:not([aria-hidden=true])')
+        const layers=[dockInk(side,'body'),strip&&dockInk(strip,'strip')].filter(Boolean)
+        if(!layers.length)return
+        const r=retreat={state,layers}
+        r.timer=setTimeout(()=>releaseRetreat(r),150)
+      }catch{releaseRetreat()}
+      return
+    }
+  }
   function splitWidth(){
     if(!split)return 0
     const p=split.driver.effect.getComputedTiming().progress??0
@@ -1211,6 +1410,8 @@ async function starfield(defaultImage, preview = false) {
   }
   function moveSplit(state,next){
     const {pane,side,sign}=state
+    if(next===0)playRetreat(state)
+    else if(retreat)releaseRetreat()
     const from=split?.pane===pane?splitWidth():state.width
     stopSplit()
     if(!enabledMotion()||!pane.isConnected||document.hidden||!sign||
@@ -1358,6 +1559,7 @@ async function starfield(defaultImage, preview = false) {
     surfaces.delete(item.kind)
   }
   function clearSurfaces(){
+    releaseRetreat()
     stopSplit()
     for(const item of surfaces.values())forgetSurface(item)
     for(const kind of departures.keys())cancelExit(kind)
@@ -2174,7 +2376,13 @@ async function starfield(defaultImage, preview = false) {
       if(split&&e.target.closest?.('[role=separator],input[type=range],[data-resize-handle]'))stopSplit()
     },opts)
     document.addEventListener('animationend',settled,opts)
+    window.addEventListener('click',armRetreat,opts)
     document.addEventListener('pointerdown',press,opts)
+    const cancelRetreat=()=>releaseRetreat()
+    document.addEventListener('pointercancel',cancelRetreat,opts)
+    window.addEventListener('blur',cancelRetreat,{signal:events.signal})
+    window.addEventListener('resize',cancelRetreat,opts)
+    document.addEventListener('visibilitychange',cancelRetreat,opts)
     document.addEventListener('keydown',press,opts)
     window.addEventListener('resize',()=>{
       stopSplit()

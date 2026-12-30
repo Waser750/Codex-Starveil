@@ -1,6 +1,6 @@
 /* The floating frame and the contents are siblings. Paint the actual
    backplate, including the compact chip, not the whole focus/drag target. */
-@scope (html[data-summit]) {
+:where(html[data-summit]) {
   section[data-pip-obstacle="quick-chat"],
   section[class~="group/chat-frame"]:has([data-floating-chat-surface]) {
     --color-surface-elevated-secondary: var(--sum-pref-panel);
@@ -112,20 +112,26 @@ html[data-summit] [class~="@container/divider"] > div.flex-1.border-t.border-def
       [data-codex-terminal],.xterm,[data-code-block],[data-code-block-source],.react-colorful,
       [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-site-preview],
       .pdfPreviewPage,[data-page-dil],.ProseMirror-hideselection) {
-    :is([data-settings-panel],.settings-dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],
-        [data-slot=popover-content],.unified-search-surface,[data-desktop-search],[cmdk-root],[data-cmdk-root],
-        [data-app-shell-inline-page-header],[data-settings-search-root],#app-shell-sidebar,
-        [data-app-shell-page-header],[data-floating-chat-surface],[data-content-search-bar]) {
+    /* Match the text root once, keeping viewer and code boundaries intact. */
+    [data-settings-panel],.settings-dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],
+    [data-slot=popover-content],.unified-search-surface,[data-desktop-search],[cmdk-root],[data-cmdk-root],
+    [data-app-shell-inline-page-header],[data-settings-search-root],#app-shell-sidebar,
+    [data-app-shell-page-header],[data-floating-chat-surface],[data-content-search-bar] {
       --color-background-text-selection: var(--sum-range);
       --text-selection-color: var(--sum-range-ink);
     }
-    :is(input:not([type=color],[type=range],[data-instant-text]),textarea,.ProseMirror,.ProseMirror *,
-        [data-user-message-bubble],[data-user-message-bubble] *,
-        [data-turn-key],[data-message-author-role],[data-markdown-text-style],[data-response-update-compact-prose],
-        [data-dil-response],.markdown,[data-turn-transcript] [class*="MarkdownRoot-"],
-        :is([data-turn-key],[data-message-author-role],[data-markdown-text-style],[data-response-update-compact-prose],
-          [data-dil-response],.markdown,[data-turn-transcript] [class*="MarkdownRoot-"])
-          :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,strong,b,em,i,span,a,code,td,th,del,s,kbd,mark,br))::selection {
+    input:not([type=color],[type=range],[data-instant-text]),textarea,.ProseMirror,
+    [data-user-message-bubble],[data-turn-key],[data-message-author-role],[data-markdown-text-style],
+    [data-response-update-compact-prose],[data-dil-response],.markdown,[data-turn-transcript] [class*="MarkdownRoot-"] {
+      --sum-text-range:1;
+    }
+  }
+  :where(html[data-summit] :is(diffs-container,[data-pierre-editor-surface],.monaco-editor,.cm-editor,
+      [data-codex-terminal],.xterm,[data-code-block],[data-code-block-source],.react-colorful,
+      [data-library-card-artwork],[data-space-preview-stage],.space-preview-paper,[data-site-preview],
+      .pdfPreviewPage,[data-page-dil],.ProseMirror-hideselection)) {--sum-text-range:initial}
+  @container style(--sum-text-range: 1) {
+    ::selection {
       background-color:var(--sum-range);
       color:var(--sum-range-ink);
       text-shadow:none;
