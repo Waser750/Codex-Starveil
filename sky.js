@@ -542,31 +542,44 @@ async function starfield(defaultImage, preview = false) {
     }
     return out
   }
+  function cleanTitle(value){
+    if(typeof value!=='string')return ''
+    return value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,32)
+  }
   function unpack(record){
-    const scene=Object.hasOwn(names,record?.scene)?record.scene:'fjord'
     const profiles={snow:checked(record)}
     for(const k of Object.keys(themes))profiles[k]=checked(record?.profiles?.[k],k)
-    return {scene,profiles,threadLine:record?.threadLine===true}
+    const library=[],ids=new Set()
+    for(const entry of Array.isArray(record?.library)?record.library:[]){
+      const name=cleanTitle(entry?.name)
+      if(!name||typeof entry.id!=='string'||!/^u[\da-f]{24}$/.test(entry.id)||ids.has(entry.id)||
+          typeof entry.base!=='string'||!Object.hasOwn(names,entry.base))continue
+      ids.add(entry.id)
+      const mini=typeof entry.mini==='string'&&entry.mini.length<48000&&/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(entry.mini)?entry.mini:''
+      library.push({id:entry.id,name,base:entry.base,p:checked(entry.p,entry.base),line:entry.line===true,mini})
+    }
+    const slot=library.find(x=>x.id===record?.selected)||null
+    const scene=slot?.base||(Object.hasOwn(names,record?.scene)?record.scene:'fjord')
+    return {scene,profiles,library,slot,baseLine:record?.threadLine===true}
   }
-  const prior=old?.snapshot({...names,crop:true})
-  // A hot upgrade from older builds can restore saved fonts and colours without
-  // replacing any live wallpaper or unsaved slider changes from that build.
+  const prior=old?.snapshot({...names,crop:true,library:true})
   const legacy=prior&&(!Object.hasOwn(prior.cfg,'font')||!Object.hasOwn(prior.cfg,'tone'))
-  const savedSettings=(legacy||(prior&&!Object.hasOwn(prior.cfg,'scheme')))?await storage('read').catch(()=>null):null
-  let {scene,profiles,threadLine}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
-  let cfg=profiles[scene]
+  const savedSettings=(legacy||(prior&&(!Object.hasOwn(prior.cfg,'scheme')||
+    !Array.isArray(prior.record?.library))))?await storage('read').catch(()=>null):null
+  let {scene,profiles,library,slot,baseLine}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
+  let cfg=slot?.p||profiles[scene],threadLine=slot?slot.line:baseLine
   function coverProfile(profile){
     if(!profile.cover||!profile.crop)return profile
     const {cover,image,...rest}=profile
     return {...rest,image:cover,original:image}
   }
   function record(){
-    // Legacy readers see only the framed cover. The new runtime keeps
-    // the untouched original for reopening the editor and high-DPI rendering.
+    // Built-in records stay in their previous locations, including the flat snow profile.
     const {snow,...others}=Object.fromEntries(Object.entries(profiles).map(([k,p])=>[k,coverProfile(p)]))
-    return {...snow,motion:cfg.motion,threadLine,scene,profiles:others}
+    const entries=library.map(item=>({...item,p:coverProfile(item.p)}))
+    return {...snow,threadLine:baseLine,scene,profiles:others,library:entries,selected:slot?.id||null}
   }
-  cfg.motion=profiles.snow.motion
+  if(!slot)cfg.motion=profiles.snow.motion
   const sheet=new CSSStyleSheet()
   const mode=new CSSStyleSheet()
   // Pack the settings rules once. Slider input only changes the palette.
@@ -997,6 +1010,160 @@ async function starfield(defaultImage, preview = false) {
     pointer-events:none!important;
     animation:summit-menu-out var(--sum-menu-out) ease-out both
   }
+  /* Embedded Dot owns a separate transcript and footer. Leave floating windows alone. */
+  html[data-summit] .messaging-root:is(.messaging-embedded,.dot-call-transcript-panel):not([data-floating]){
+    --sv-dot-in:color-mix(in srgb,var(--sv-dot-solid) 91%,transparent);
+    --sv-dot-out:color-mix(in srgb,var(--sum-pick) 16%,var(--sv-dot-solid));
+    --sv-dot-action:color-mix(in srgb,var(--sum-pick) 19%,var(--sv-dot-solid));
+    --sv-dot-line:color-mix(in srgb,var(--sum-pick) 24%,transparent);
+    color-scheme:var(--sum-pref-scheme);color:var(--sum-text)!important;background:transparent!important;
+    font-family:var(--sum-pref-font)!important;
+    --color-text:var(--sum-text);--color-text-primary:var(--sum-text);--color-text-secondary:var(--sum-secondary);
+    --color-text-tertiary:var(--sum-hint);--color-text-user-message:var(--sum-text);
+    --color-background-dot-message:var(--sv-dot-in);--color-background-user-message:var(--sv-dot-out);
+    --messaging-outgoing-background:var(--sv-dot-out)!important;--messaging-outgoing-foreground:var(--sum-text)!important;
+    --messaging-send-background:var(--sum-pick)!important;--messaging-send-foreground:var(--sum-pref-on)!important;
+    --color-background-primary:var(--sum-pref-panel);--color-background-secondary:var(--sv-dot-in);
+    --color-background-secondary-soft:var(--sum-pref-cap);--color-surface:var(--sum-pref-panel);
+    --color-surface-elevated:var(--sum-pref-panel);--color-surface-elevated-secondary:var(--sum-pref-card);
+    --color-border-primary:var(--sum-line);--color-border-secondary:var(--sum-line);
+    --dot-activity-bubble-background:var(--sv-dot-in);--dot-activity-button-background:var(--sv-dot-action);
+    --dot-activity-button-hover:color-mix(in srgb,var(--sum-pick) 30%,var(--sv-dot-solid));--color-text-accent:var(--sum-pick);
+    --font-sans:var(--sum-pref-font);
+    & :is(.workspace,.thread-pane,.conversation-viewport,.messages-scroll,.conversation-footer,.composer-disclaimer,.composer-wrap){
+      background:transparent!important;border-color:transparent!important
+    }
+    /* Fade only the scrolling messages in the space reserved by the app. */
+    &.messaging-embedded .conversation-viewport>.messages-scroll[data-role="messages-scroll"]{
+      --sv-header:min(124px,var(--messaging-header-inset,0px));
+      mask-image:linear-gradient(to bottom,transparent 0,transparent calc(.86 * var(--sv-header)),#000 var(--sv-header));
+      scrollbar-color:color-mix(in srgb,var(--sum-pick) 50%,transparent) transparent
+    }
+    & .message-row{--sum-link:var(--sum-pick)}
+    & .message-row.self{--message-send-fill:var(--sv-dot-out)}
+    & :is(.message-bubble,.incoming-message-surface,.typing-bubble:not([data-inline]),.working-indicator,.composer-upload){
+      background:var(--sv-dot-in)!important;color:var(--sum-text)!important;
+      box-shadow:inset 0 0 0 1px var(--sv-dot-line)
+    }
+    & .message-row.self:not(.assistant) .message-bubble{
+      background:var(--sv-dot-out)!important;color:var(--sum-text)!important
+    }
+    & .message-row .message-surface>.message-bubble:has([data-orbit-message-parts]){
+      background:transparent!important;box-shadow:none
+    }
+    & :is([data-dot-file-card],[data-dot-link-card],.attachment-card,.dot-answer-part,.toast){
+      background:var(--sum-pref-card)!important;color:var(--sum-text)!important;border-color:var(--sum-line)!important
+    }
+    & :is(.message-markdown,.message-body,.message-bubble,[data-fitted-message-text]){
+      color:var(--sum-text)!important;font-family:var(--sum-pref-font)!important;--markdown-link-color:var(--sum-pick)
+    }
+    & .message-row .message-bubble:not(:has([data-orbit-message-parts])):is([data-orbit-message-text-part],:has(> .message-text),.assistant-bubble){
+      padding:9px 16px
+    }
+    & .timestamp-divider{
+      background:color-mix(in srgb,var(--sv-dot-solid) 76%,transparent);
+      align-self:center;width:fit-content;margin-inline:auto;padding:2px 10px;border-radius:16px
+    }
+    & .message-row :is(a[href],.inline-mention){color:var(--sum-pick)!important;text-decoration:underline;text-underline-offset:2px}
+    & .message-row :is(.message-code-block,pre){background:var(--sum-pref-cap)!important;color:var(--sum-text)!important}
+    & .message-markdown code:not(pre *){background:var(--sum-inline)!important;color:var(--sum-text)!important}
+    & :is(.timestamp-divider,[data-message-timestamp],.message-timestamp,.date-separator,.message-date,.unread-divider,.composer-disclaimer,.typing-indicator){
+      color:var(--sum-secondary)!important
+    }
+    /* This anchor spans the whole bubble height. Only buttons get a fill. */
+    & .message-inline-actions{
+      background:transparent!important;box-shadow:none!important;border-color:transparent!important
+    }
+    & :is(.message-inline-actions button,[data-dot-request-action],.button:not(.ghost)){
+      background:var(--sv-dot-action)!important;color:var(--sum-text)!important;border-color:var(--sum-line)!important
+    }
+    & :is(.message-inline-actions button,[data-dot-request-action],.button:not(.ghost)):hover:not(:disabled){
+      background:color-mix(in srgb,var(--sum-pick) 30%,var(--sv-dot-solid))!important
+    }
+    & .composer-wrap :is(.ProseMirror,textarea,[contenteditable=true]){
+      font-family:var(--sum-pref-font)!important;color:var(--sum-text)!important;caret-color:var(--sum-text)!important;
+      --color-text:var(--sum-text);--color-text-secondary:var(--sum-secondary)
+    }
+    /* Only the actual rounded surface draws a fill and focus ring. The inner
+       layout body is rectangular, except when it is itself a ComposerSurface. */
+    & .composer-wrap [data-composer-body]:not([class*="ComposerSurface-"],.composer-surface-chrome,[data-composer-radius-variant]){
+      background:transparent!important;box-shadow:none!important;backdrop-filter:none!important
+    }
+    & .composer-wrap ${composer}:not(:has(${composer})){
+      --composer-layout-surface-fill:color-mix(in srgb,var(--sv-dot-solid) calc(100% * var(--sum-input)),transparent)!important;
+      background:var(--composer-layout-surface-fill)!important;
+      color:var(--sum-text)!important;border-radius:var(--composer-surface-border-radius,var(--composer-border-radius,24px))!important;
+      box-shadow:inset 0 0 0 1px var(--sv-dot-line)!important
+    }
+    @media (forced-colors:none){
+      & .composer-wrap ${composer}:not(:has(${composer})):focus-within{
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sum-pick) 55%,transparent)!important
+      }
+      & .composer-wrap ${composer}::after{box-shadow:none!important}
+    }
+  }
+  /* Dot's identity header can be portaled outside .messaging-root. */
+  html[data-summit] :is(.messaging-root:is(.messaging-embedded,.dot-call-transcript-panel):not([data-floating]),[class~="group/orbit-profile"]){
+    --sv-dot-solid:color-mix(in srgb,var(--sum-pick-panel) 62%,rgb(var(--sum-card)));
+  }
+  html[data-summit] [aria-hidden=true].pointer-events-none.text-surface[class*="anchor-size(width)"][class*="--app-shell-content-fade"]:is(
+    [class*="overlappingThreadFade-"],:has(+ .pointer-events-none [data-orbit-profile-trigger]),.reply-chain-room-header
+  ){background:none!important}
+  html[data-summit] [class~="group/orbit-profile"]:has([data-orbit-profile-trigger]){
+    color:var(--sum-text)!important;font-family:var(--sum-pref-font)!important;
+    --color-text-primary:var(--sum-text);--color-text-secondary:var(--sum-secondary)
+  }
+  html[data-summit] [class~="group/orbit-profile"] span.bg-surface.shadow-hairline[aria-hidden=true]{
+    background:var(--sv-dot-solid)!important;box-shadow:inset 0 0 0 1px var(--sum-line)!important
+  }
+  /* The More menu and the reorder dialog are rendered in separate portals. */
+  html[data-summit] :is([role=menu]:has([data-sidebar-destination]),[role=dialog].sidebar-navigation:has([data-sidebar-nav-list]),
+    [data-orbit-profile],[data-dot-sidebar],[data-dot-entity-sidebar],[data-dot-controls],[data-space-home-header],[data-sites-usage-summary]){
+    --sv-more:color-mix(in srgb,var(--sum-pick-panel) 64%,var(--sum-pref-panel));
+    --color-text-primary:var(--sum-text);--color-text-secondary:var(--sum-secondary);--color-text-tertiary:var(--sum-hint);
+    --color-surface:var(--sv-more);--color-surface-secondary:var(--sum-pref-card);
+    --color-background-secondary-ghost-hover:var(--sum-hover);--color-border:var(--sum-line);
+    color-scheme:var(--sum-pref-scheme);color:var(--sum-text)!important;font-family:var(--sum-pref-font)!important
+  }
+  html[data-summit] :is([role=menu][data-radix-menu-content].no-drag:has([data-sidebar-destination]),[role=dialog].codex-dialog.sidebar-navigation:has([data-sidebar-nav-list])){
+    background:var(--sv-more)!important;border-color:var(--sum-line)!important
+  }
+  html[data-summit] :is([role=menu]:has([data-sidebar-destination]) :is([data-sidebar-destination],[role=menuitem]),
+    [role=dialog].sidebar-navigation [data-sidebar-nav-list] [role=listitem] > .sidebar-item,
+    :is([data-orbit-profile],[data-dot-sidebar],[data-dot-controls]) :is([role=tab],[role=menuitem],button.ghost)):not(:disabled,[data-disabled],[aria-disabled=true]):is(:hover,:focus-visible,[data-highlighted]){
+    background-color:color-mix(in srgb,var(--sum-pick) 18%,var(--sv-more))!important;
+    color:var(--sum-text)!important;border-radius:9px
+  }
+  html[data-summit] :is([data-dot-sidebar],[data-orbit-profile]) [role=tab][aria-selected=true]{
+    color:var(--sum-text)!important;background-color:var(--sum-selected)!important
+  }
+  html[data-summit] [data-app-shell-inline-page-header]:not([data-settings-panel] *,.settings-dialog *) > * > [data-sticky=true][class*="shell-"]::before{
+    background:color-mix(in srgb,color-mix(in srgb,var(--sum-pick-panel) 65%,var(--sum-pref-cap)) 79%,transparent)!important;
+    backdrop-filter:blur(8px);border-radius:14px;box-shadow:inset 0 0 0 1px var(--sum-line)
+  }
+  html[data-summit] :is([data-app-shell-inline-page-header],[data-space-home-header],[class~="@container-size/pr-page"]) .no-drag:has(> input):focus-within{
+    border-color:var(--sum-pick)!important
+  }
+  html[data-summit] :is([data-appgen-row],[data-library-item] [data-library-card],[class~="@container-size/pr-page"] [role=row]:not(:has([role=columnheader]))):not([aria-disabled=true]):is(:hover,:focus-visible,:focus-within){
+    background-color:color-mix(in srgb,var(--sum-pick) 14%,var(--sum-pref-panel))!important;
+    color:var(--sum-text)!important
+  }
+  html[data-summit] [data-app-shell-inline-page-header] .grid[class*="/page-grid"] > [role=button].rounded-2xl.border.group{
+    background-color:color-mix(in srgb,var(--sum-pick-panel) 46%,var(--sum-pref-card))!important;
+    border-radius:14px!important
+  }
+  html[data-summit] [data-app-shell-inline-page-header] .grid[class*="/page-grid"] > [role=button].rounded-2xl.border.group:is(:hover,:focus-visible):not([aria-disabled=true]){
+    background-color:color-mix(in srgb,var(--sum-pick) 19%,var(--sum-pick-panel))!important
+  }
+  html[data-summit] .messaging-root:is(.messaging-embedded,.dot-call-transcript-panel):not([data-floating]) .message-inline-actions--orbit .message-action-button{
+    border-radius:50%!important
+  }
+  /* The desktop clips the main tint to the native sidebar-facing corners.
+     Extend only this flat wallpaper wash through the transparent hairline. */
+  html[data-summit][data-codex-os=win32] main[data-app-shell-main-surface=default].rounded-s-xl-base{
+    border-start-start-radius:0!important;border-end-start-radius:0!important;
+    background-clip:border-box!important
+  }
   `+settingsSheet)
   const ui = new CSSStyleSheet()
   // Keep the panel self-contained: it also opens when the page skin is paused.
@@ -1364,11 +1531,65 @@ async function starfield(defaultImage, preview = false) {
     #cropVeilRow{margin-top:12px}
     #cropOptions #cropHelp{min-height:34px}
     @media(max-width:360px){.schemeRow{gap:4px}.schemeRow .cropGroup button{font-size:11px;padding-inline:1px}}
+    #library{margin:8px 0 12px}
+    #libBar strong{font-size:13px;letter-spacing:0;margin-right:auto}
+    #libBar strong small{font-weight:400}
+    #library button{font-size:12px;border-radius:8px;padding:4px 8px}
+    #library :is(#libAdd,#libConfirm,#libSave){background:var(--panel-accent);color:var(--panel-on)}
+    #library #libRows{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;max-height:154px;overflow:auto;scrollbar-width:thin}
+    #libRows:not(:empty){margin-top:6px}
+    #libRows .row{gap:2px;min-width:0;padding:2px;border-radius:11px;background:var(--well)}
+    #libRows .row[data-current]{background:var(--panel-selected);box-shadow:inset 0 0 0 1px var(--panel-accent)}
+    #library #libRows button{background:transparent;border:0;padding:4px 5px;min-width:24px}
+    #libRows .libPick{display:flex;align-items:center;gap:8px;text-align:left;flex:1;min-width:0}
+    #libRows .libPick span{overflow:hidden;text-overflow:ellipsis}
+    #libRows .libPick i{box-shadow:inset 0 0 0 1px var(--edge-color)}
+    #libCount:not(:empty){display:inline-block;margin-left:4px;background:var(--well);padding:0 6px;border-radius:10px}
+    #libRows{position:relative}
+    #library #libRows button:not(.libPick){flex-shrink:0}
+    #library #libRows button:disabled{opacity:.36}
+    #libRows .libPick i{display:block;flex:none;width:37px;height:24px;background:var(--panel-accent) center/cover;border-radius:6px}
+    #libRows .libPick[aria-pressed=true]::after{content:'✓';margin-left:auto;color:var(--panel-accent)}
+    #libRows button:focus-visible{outline-offset:-2px}
+    #libEdit,#libRemove{margin-top:8px;padding:8px;background:var(--well);border-radius:11px}
+    #libEdit .row{gap:5px}
+    #libName{flex:1;min-width:0;width:100%;padding:5px 7px;background:var(--panel-bg);color:var(--panel-fg);font:inherit;border:1px solid var(--edge-color);border-radius:7px}
+    #libName:focus-visible{outline:1px solid var(--panel-accent)}
+    #libGuide{display:block;margin-top:6px}
+    #libQuestion{display:block;overflow-wrap:anywhere;margin-bottom:7px}
+    #library #libDelete{background:#ad3035;color:white;border-color:transparent}
+    #libPrompt{margin-top:6px}
+    #libTip{overflow-wrap:anywhere}
+    #scenes[data-custom]::after{visibility:hidden}
+    #title{max-width:56%;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    #cropHead>div{min-width:0}
+    #cropHead>div strong{flex:none}
+    #cropTag{white-space:nowrap;min-width:0;text-overflow:ellipsis;overflow:hidden;max-width:min(40vw,320px)}
+    #cropClose{flex:none}
+    #library #libSave{flex:none}
+    @media(max-width:470px){
+      #cropDialog #cropFoot>div{gap:5px;width:100%}
+      #cropDialog #cropFoot button{min-width:0;padding:8px 5px;font-size:12px}
+    }
   `)
   shadow.adoptedStyleSheets=[ui]
   shadow.innerHTML=`<section hidden aria-label="星幕外观">
     <div class="row"><strong>星幕 V2</strong><small>Ctrl + Alt + B</small><button id="close" aria-label="关闭">×</button></div>
     <div id="scenes" role="group" aria-label="外观主题">${Object.entries(names).map(([id,name])=>'<button data-scene="'+id+'"><canvas width="172" height="106" aria-hidden="true"></canvas>'+name+'</button>').join('')}</div>
+    <div id="library">
+      <div class="row" id="libBar"><strong>我的主题 <small id="libCount"></small></strong>
+        <button id="libManage" hidden>管理</button><button id="libAdd" title="复制当前外观，另存为新主题">＋ 新建</button></div>
+      <div id="libRows" role="group" aria-label="自定义主题"></div>
+      <div id="libEdit" hidden>
+        <div class="row"><input id="libName" aria-label="主题名称" maxlength="32" autocomplete="off" placeholder="主题名称">
+          <button id="libCancel">取消</button><button id="libConfirm">新建</button></div>
+        <small id="libGuide" role="status"></small>
+      </div>
+      <div id="libRemove" hidden><span id="libQuestion"></span>
+        <div class="row"><button id="libKeep">取消</button><button id="libDelete">确认删除</button></div>
+      </div>
+      <div id="libPrompt" class="row" hidden><small id="libTip" role="status"></small><button id="libSave">保存外观</button></div>
+    </div>
     <div class="motion-label">动效<small id="motionHint"></small></div>
     <div id="motion" role="group" aria-label="动效">${Object.entries(motionNames).map(([k,name])=>'<button data-choice="'+k+'">'+name+'</button>').join('')}</div>
     <div id="thumb"><canvas width="576" height="216"></canvas><div class="row"><span id="title">自定 · 夜空</span>
@@ -1494,7 +1715,7 @@ async function starfield(defaultImage, preview = false) {
     </div>
     <div id="cropFoot" class="row">
       <small id="cropStatus" role="status">保留原图，应用后可在外观菜单中保存。</small>
-      <div class="row"><button id="cropCancel">取消</button><button id="cropApply">应用壁纸</button></div>
+      <div class="row"><button id="cropCancel">取消</button><button id="cropNew" title="保留当前主题，将选框与外观复制到新主题">另存为新主题</button><button id="cropApply">应用壁纸</button></div>
     </div>
   </dialog>`
   const $=s=>shadow.querySelector(s)
@@ -2456,6 +2677,7 @@ async function starfield(defaultImage, preview = false) {
     if(disposed)return
     setMotion()
     showFont()
+    drawLibrary()
     if(cropEdit)queueCrop()
     $('#threadLine').checked=threadLine
     $('#wide').checked=cfg.wide
@@ -2470,7 +2692,7 @@ async function starfield(defaultImage, preview = false) {
     }
     for(const btn of shadow.querySelectorAll('#sets button'))
       btn.setAttribute('aria-pressed',cfg.syncFrost && !(btn.textContent==='梦境' && cfg.untinted) && presets[btn.textContent].every((n,i)=>n===values[fields[i][0]]))
-    for(const btn of buttons)btn.setAttribute('aria-pressed',btn.dataset.scene===scene)
+    for(const btn of buttons)btn.setAttribute('aria-pressed',!slot&&btn.dataset.scene===scene)
     if(!pending)selectMarker(scene)
     const systemLight=lightMode=isLight()
     const plan=liveAppearance(systemLight)
@@ -2536,6 +2758,171 @@ async function starfield(defaultImage, preview = false) {
     const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0))
     return new Blob([bytes],{type})
   }
+  const libRows=$('#libRows'),libName=$('#libName')
+  let managing=false,editing=null,deleting=null,drawnLibrary=null,drawnSlot=null
+  function miniFor(item){
+    const small=document.createElement('canvas')
+    small.width=96;small.height=60
+    try{
+      const src=$('#thumb canvas'),w=src.height*1.6
+      small.getContext('2d').drawImage(src,(src.width-w)/2,0,w,src.height,0,0,96,60)
+      return small.toDataURL('image/webp',.8)
+    }catch{return ''}
+  }
+  function libNotice(text){
+    $('#libPrompt').hidden=!text
+    $('#libTip').textContent=text
+  }
+  function closeLib(){
+    editing=deleting=null
+    $('#change').disabled=false
+    $('#libRemove').hidden=$('#libEdit').hidden=true
+  }
+  function nextTitle(){
+    const base=slot?.name||names[scene]
+    let n=1,suggestion
+    do{suggestion=base.slice(0,20)+' · '+n++}while(library.some(x=>x.name===suggestion))
+    return suggestion
+  }
+  function copyAppearance(name){
+    const id='u'+Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('')
+    const item={id,name,base:scene,p:checked(coverProfile(cfg),scene),line:threadLine}
+    return item
+  }
+  function editLib(item){
+    if(pending||cropEdit)return
+    closeLib()
+    editing=item||'new'
+    $('#change').disabled=true
+    $('#libEdit').hidden=false
+    libName.value=item?.name||nextTitle()
+    $('#libConfirm').textContent=item?'确定':'新建'
+    $('#libGuide').textContent=item?'仅修改名称，保留壁纸和外观。':'复制当前壁纸、裁切和外观。新建后可单独换图。'
+    libName.focus();libName.select()
+  }
+  function drawLibrary(force=false){
+    if(slot){$('#title').textContent=slot.name;$('#title').title=slot.name}
+    else $('#title').removeAttribute('title')
+    if(drawnSlot!==slot&&!$('#libPrompt').hidden)libNotice('主题变更尚未保存')
+    if(!force&&drawnLibrary===library&&drawnSlot===slot)return
+    const reveal=drawnSlot!==slot
+    drawnLibrary=library;drawnSlot=slot
+    if(!library.length)managing=false
+    $('#libManage').hidden=!library.length
+    $('#libManage').textContent=managing?'完成':'管理'
+    $('#libManage').setAttribute('aria-pressed',managing)
+    $('#libCount').textContent=library.length||''
+    $('#scenes').toggleAttribute('data-custom',!!slot)
+    $('label[for=threadLine]').firstChild.textContent='会话侧线 · '+(slot?'当前主题':'内置主题共用')
+    const fragment=document.createDocumentFragment()
+    let current
+    for(const [i,item] of library.entries()){
+      const row=document.createElement('div')
+      row.className='row'
+      row.dataset.id=item.id
+      if(item===slot){row.dataset.current='';current=row}
+      const make=(caption,action,title)=>{
+        const b=document.createElement('button')
+        b.type='button';b.textContent=caption;b.dataset.action=action
+        b.title=title;b.setAttribute('aria-label',title);row.append(b)
+        return b
+      }
+      const pick=make('','pick',item.name)
+      pick.className='libPick'
+      pick.setAttribute('aria-pressed',item===slot)
+      const image=document.createElement('i'),title=document.createElement('span')
+      if(item.mini)image.style.backgroundImage='url("'+item.mini+'")'
+      title.textContent=item.name
+      pick.append(image,title)
+      if(managing){
+        make('↑','up','上移 '+item.name).disabled=i===0
+        make('↓','down','下移 '+item.name).disabled=i===library.length-1
+        make('改名','rename','重命名 '+item.name)
+        make('删除','remove','删除 '+item.name)
+      }
+      fragment.append(row)
+    }
+    const y=libRows.scrollTop
+    libRows.replaceChildren(fragment)
+    libRows.scrollTop=y
+    if(current&&reveal)libRows.scrollTop=current.offsetTop-libRows.firstElementChild.offsetTop
+  }
+  $('#libManage').onclick=()=>{closeLib();managing=!managing;drawLibrary(true)}
+  $('#libAdd').onclick=()=>editLib(null)
+  $('#libCancel').onclick=$('#libKeep').onclick=closeLib
+  $('#libSave').onclick=()=>{
+    if(editing||deleting){(editing?libName:$('#libKeep')).focus();return}
+    if(!pending)$('#save').click()
+  }
+  libName.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('#libConfirm').click()}
+  }
+  $('#libConfirm').onclick=()=>{
+    if(!editing||pending||cropEdit)return
+    const name=cleanTitle(libName.value)
+    if(!name||library.some(x=>x!==editing&&x.name===name)||Object.values(names).includes(name)){
+      $('#libGuide').textContent=name?'名称已使用，请换一个。':'请输入主题名称。'
+      libName.focus();return
+    }
+    if(editing==='new'){
+      if(fontPicker.value==='custom'&&fontName.value!==cfg.fontName&&!applyFontName())return
+      const item=copyAppearance(name)
+      item.mini=miniFor(item)
+      library.push(item)
+      slot=item;cfg=item.p;managing=false
+      changed()
+      libNotice('已创建副本，可单独更换壁纸')
+    }else{
+      editing.name=name
+      drawLibrary(true)
+      libNotice('名称已修改，尚未保存')
+    }
+    closeLib()
+  }
+  libRows.onclick=async e=>{
+    const button=e.target.closest('button[data-action]')
+    if(!button||button.disabled||cropEdit)return
+    const action=button.dataset.action
+    const i=library.findIndex(x=>x.id===button.parentNode.dataset.id)
+    if(i<0||pending&&action!=='pick')return
+    const item=library[i]
+    closeLib()
+    if(action==='pick'){
+      if(slot===item){stopPending();if(!active)changed();return}
+      try{
+        if(await paint(item.p.image,item.base,null,null,null,null,item)){
+          changed()
+          status(item.name+' · 点「保存外观」记住选择')
+        }
+      }catch{status('主题未能载入，已保留当前外观')}
+    }else if(action==='rename')editLib(item)
+    else if(action==='remove'){
+      deleting=item
+      $('#libQuestion').textContent='删除「'+item.name+'」及其独立配置？'
+      $('#libRemove').hidden=false
+      $('#libKeep').focus()
+    }else{
+      const j=i+(action==='up'?-1:1)
+      if(j<0||j>=library.length)return
+      library.splice(i,1);library.splice(j,0,item)
+      drawLibrary(true)
+      libRows.children[j].firstElementChild.focus()
+      libNotice('顺序已调整，尚未保存')
+    }
+  }
+  $('#libDelete').onclick=async()=>{
+    const item=deleting
+    if(!item||pending||cropEdit)return
+    closeLib()
+    if(slot===item){
+      try{
+        if(!await paint(profiles[scene].image,scene,null,null,null,null,null))return
+      }catch{return status('未能载入内置主题，已取消删除')}
+    }
+    library=library.filter(x=>x!==item)
+    render()
+    libNotice('主题已移除，尚未保存')
+  }
   const buttons=[...shadow.querySelectorAll('[data-scene]')]
   let pending=false
   function selectMarker(k){
@@ -2556,11 +2943,11 @@ async function starfield(defaultImage, preview = false) {
     controls.removeAttribute('data-changing')
     delete doc.dataset.summitChanging
   }
-  function coverScene(next){
+  function coverScene(next,target){
     if(!enabledMotion()||!mounted||document.hidden||!canvas.animate)return
     if(fade?.entering)return fade.ready
     const soft=cfg.motion==='soft'
-    const scheme=profiles[next]?.scheme
+    const scheme=target?.p.scheme||profiles[next]?.scheme
     const targetLight=scheme==='light'||(scheme!=='dark'&&nativeLight(next,lightMode))
     const changeTone=scheme==='auto'||targetLight!==(lastLook?.plan.light??nativeLight(scene,lightMode))
     let start=0
@@ -2638,13 +3025,14 @@ async function starfield(defaultImage, preview = false) {
       }
     }).catch(()=>{})
     button.onclick=async()=>{
-      if(k===scene){
+      closeLib()
+      if(k===scene&&!slot){
         stopPending()
         if(!active)changed()
         return
       }
       try{
-        if(await paint(profiles[k].image,k)){
+        if(await paint(profiles[k].image,k,null,null,null,null,null)){
           changed()
           status(names[k]+' · 点「保存外观」记住主题和各套参数')
         }
@@ -2653,8 +3041,9 @@ async function starfield(defaultImage, preview = false) {
   }
   // Decode off-screen. Only the most recent choice can commit, including a return
   // to the still visible scene while another wallpaper is being decoded.
-  async function paint(blob,k=scene,replacement=null,restore=null,edit=null,decoded=null){
+  async function paint(blob,k=scene,replacement=null,restore=null,edit=null,decoded=null,target=restore?restore.slot:slot){
     const id=++serial
+    const switching=k!==scene||slot!==target
     let bitmap
     pending=true
     selectMarker(k)
@@ -2662,21 +3051,21 @@ async function starfield(defaultImage, preview = false) {
     for(const b of buttons)b.toggleAttribute('data-pending',b.dataset.scene===k)
     try{
       // Coalesce a burst of clicks before decoding a large wallpaper.
-      if(mounted&&k!==scene&&!document.hidden){
+      if(mounted&&switching&&!document.hidden){
         await new Promise(resolve=>setTimeout(resolve,0))
         if(id!==serial||disposed)return false
       }
       const src=blob||(k==='snow'?(preview?defaultImage:decode(defaultImage.split(',')[1],'image/jpeg')):decode(art[k].wall))
       bitmap=decoded||await createImageBitmap(src)
       if(id!==serial||disposed)return false
-      const nextProfile=restore?.profiles[k]||replacement||profiles[k]
+      const nextProfile=replacement||target?.p||restore?.profiles[k]||profiles[k]
       const region=blob&&(edit||(nextProfile.image===blob&&nextProfile.crop))
       const rect=cropPixels(bitmap,region)
       const trimmed=region&&(rect[0]||rect[1]||rect[2]!==bitmap.width||rect[3]!==bitmap.height)
       const backdrop=trimmed?(!edit&&nextProfile.cover||await settingsCrop(bitmap,rect)):src
       if(id!==serial||disposed)return false
-      if(k!==scene&&(!restore||restore.profiles.snow.motion!=='off')){
-        try{await coverScene(k)}catch{endSceneFade()}
+      if(switching&&(!restore||(target?.p||restore.profiles.snow).motion!=='off')){
+        try{await coverScene(k,target)}catch{endSceneFade()}
         if(id!==serial||disposed)return false
       }
       drawRegion(canvas,bitmap,rect,4096)
@@ -2689,12 +3078,23 @@ async function starfield(defaultImage, preview = false) {
       const nextURL=backdrop instanceof Blob?URL.createObjectURL(backdrop):''
       if(settingsURL)URL.revokeObjectURL(settingsURL)
       settingsURL=nextURL
-      if(restore){profiles=restore.profiles;threadLine=restore.threadLine}
-      if(replacement)threadLine=false
-      if(replacement)profiles[k]=replacement
-      profiles[k].motion=restore?profiles.snow.motion:cfg.motion
+      if(restore){
+        profiles=restore.profiles;library=restore.library;baseLine=restore.baseLine
+        closeLib();libNotice('')
+      }
+      slot=target
       scene=k
-      cfg=profiles[k]
+      if(replacement){
+        if(slot){slot.p=replacement;slot.line=false}
+        else{
+          baseLine=false
+          replacement.motion=profiles.snow.motion
+          profiles[k]=replacement
+        }
+      }
+      cfg=nextProfile
+      if(!slot)cfg.motion=profiles.snow.motion
+      threadLine=slot?slot.line:baseLine
       $('#title').textContent=blob?'我的壁纸':scene==='snow'?'自定 · 夜空':names[k]
       cfg.image=blob
       if(trimmed)cfg.cover=backdrop
@@ -2709,6 +3109,10 @@ async function starfield(defaultImage, preview = false) {
       }else{
         currentThumb.removeAttribute('role')
         currentThumb.removeAttribute('aria-label')
+      }
+      if(slot&&(edit||replacement||!slot.mini)){
+        slot.mini=miniFor(slot)
+        drawnLibrary=null
       }
       lastLook=null
       lightMap=edit&&decoded===cropEdit?.bitmap?cropEdit.map:preview&&k==='snow'&&!blob?null:measureImage(bitmap,rect)
@@ -2949,7 +3353,7 @@ async function starfield(defaultImage, preview = false) {
     const {light,adjusted,coating}=draft
     const t=adjusted?draft.t:draft.tuned||themes[scene]
     for(const b of shadow.querySelectorAll('[data-draft]'))b.setAttribute('aria-pressed',b.dataset.draft===e.scheme)
-    $('#cropTag').textContent=names[scene]+' · '+(light?'浅色':'深色')
+    $('#cropTag').textContent=(slot?.name||names[scene])+' · '+(light?'浅色':'深色')
     $('#cropStrategy').hidden=e.scheme==='default'
     $('#cropDim').hidden=e.scheme!=='default'
     $('#cropSmart').setAttribute('aria-pressed',draft.smart)
@@ -3075,7 +3479,9 @@ async function starfield(defaultImage, preview = false) {
   $('#cropClose').onclick=$('#cropCancel').onclick=cancelCrop
   cropDialog.oncancel=ev=>{ev.preventDefault();cancelCrop()}
   cropDialog.onclose=()=>{if(!cropDialog.open&&cropEdit)cancelCrop()}
-  $('#cropApply').onclick=async()=>{
+  $('#cropNew').onclick=()=>commitCrop(true)
+  $('#cropApply').onclick=()=>commitCrop(false)
+  async function commitCrop(asNew){
     const e=cropEdit
     if(!e||e.busy||disposed||cfg!==e.owner)return
     if(e.c.dim&&cropHex.hasAttribute('aria-invalid')){
@@ -3088,13 +3494,16 @@ async function starfield(defaultImage, preview = false) {
     if(!edit)return
     e.busy=true
     $('#cropBody').inert=true
-    $('#cropApply').disabled=true
+    $('#cropNew').disabled=$('#cropApply').disabled=true
     $('#cropStatus').textContent='正在应用壁纸…'
     try{
-      if(await paint(e.file,scene,null,null,edit,e.bitmap)){
+      const target=asNew?copyAppearance(nextTitle()):slot
+      if(await paint(e.file,scene,null,null,edit,e.bitmap,target)){
+        if(asNew){library.push(target);managing=false}
         cfg.scheme=e.scheme
         closeCrop()
         changed()
+        if(slot)libNotice(asNew?'已新建，可在管理中改名':'壁纸已更新，尚未保存')
       }
     }catch{
       if(cropEdit===e)$('#cropStatus').textContent='应用未完成，已保留原壁纸。可重试或取消。'
@@ -3102,12 +3511,12 @@ async function starfield(defaultImage, preview = false) {
       e.busy=false
       if(!disposed&&(!cropEdit||cropEdit===e)){
         $('#cropBody').inert=false
-        $('#cropApply').disabled=false
+        $('#cropNew').disabled=$('#cropApply').disabled=false
       }
     }
   }
   async function openCrop(file){
-    if(disposed||!file||cropEdit)return
+    if(disposed||!file||cropEdit||editing||deleting)return
     stopPending()
     const id=++cropToken,owner=cfg
     let bitmap
@@ -3124,7 +3533,7 @@ async function starfield(defaultImage, preview = false) {
       drawRegion(cropSource,bitmap,cropPixels(bitmap,null),1800)
       $('#cropTag').textContent=names[scene]
       $('#cropBody').inert=false
-      $('#cropApply').disabled=false
+      $('#cropNew').disabled=$('#cropApply').disabled=false
       $('#cropStatus').textContent=cropDefaultStatus
       cropHex.removeAttribute('aria-invalid')
       controls.setAttribute('data-cropping','')
@@ -3190,11 +3599,14 @@ async function starfield(defaultImage, preview = false) {
   }
   $('#fontApply').onclick=applyFontName
   for(const b of shadow.querySelectorAll('[data-choice]'))b.onclick=()=>{
-    cfg.motion=b.dataset.choice;setMotion()
+    cfg.motion=b.dataset.choice;if(!slot)profiles.snow.motion=cfg.motion
+    setMotion()
     status('已切换动效，点「保存外观」记住选择')
   }
   $('#threadLine').onchange=e=>{
     threadLine=e.target.checked
+    if(slot)slot.line=threadLine
+    else baseLine=threadLine
     dismissRail()
     changed()
   }
@@ -3231,15 +3643,17 @@ async function starfield(defaultImage, preview = false) {
       fontName.focus()
       return
     }
-    try{await storage('save',record());status(preview?'已保存到预览页，与客户端分开':'已保存到本机，使用星幕入口时自动载入')}
-    catch{status('保存失败，当前效果仅本次有效')}
+    if(editing){libName.focus();return status('请先确认名称或取消编辑')}
+    if(deleting)return status('请先确认删除或取消')
+    try{await storage('save',record());libNotice('');status(preview?'已保存到预览页，与客户端分开':'已保存到本机，使用星幕入口时自动载入')}
+    catch{libNotice('未能保存，请检查本机存储空间');status('保存失败，当前效果仅本次有效')}
   }
   $('#undo').onclick=async()=>{
     try{
       const last=await storage('undo')
       if(!last)return status('还没有上次记录')
       const next=unpack(last)
-      if(await paint(next.profiles[next.scene].image,next.scene,null,next)){
+      if(await paint((next.slot?.p||next.profiles[next.scene]).image,next.scene,null,next)){
         active=true;render();status('已恢复上次保存的外观')
       }
     }catch{status('读取记录失败')}
@@ -3274,21 +3688,30 @@ async function starfield(defaultImage, preview = false) {
   if(old){
     await paint(cfg.image)
   }else{
-    try{await paint(cfg.image)}catch{await paint(null)}
+    try{await paint(cfg.image)}catch{
+      if(slot){
+        try{await paint(profiles.fjord.image,'fjord',null,null,null,null,null)}
+        catch{await paint(null,'fjord',null,null,null,null,null)}
+      }else await paint(null)
+    }
   }
   function abandon(){
     if(settingsURL)URL.revokeObjectURL(settingsURL)
     return false
   }
   if(document.getElementById('summit-controls')!==previous)return abandon()
-  const last=old?.snapshot({...names,crop:true})
+  const last=old?.snapshot({...names,crop:true,library:true})
   if(last){
     if(last.cfg.image!==cfg.image||(last.record?.scene||'snow')!==scene)return abandon()
     const latest=unpack(last.record||last.cfg)
+    if((latest.slot?.id||null)!==(slot?.id||null))return abandon()
     profiles=latest.profiles
-    threadLine=latest.threadLine
+    slot=latest.slot;library=latest.library;baseLine=latest.baseLine
+    threadLine=slot?slot.line:baseLine
     if(savedSettings){
-      const saved=unpack(savedSettings).profiles
+      const stored=unpack(savedSettings)
+      const saved=stored.profiles
+      if(!Array.isArray(last.record?.library))library=stored.library
       for(const k of Object.keys(profiles)){
         if(!Object.hasOwn(last.cfg,'scheme')){
           const a=profiles[k],b=saved[k]
@@ -3307,8 +3730,8 @@ async function starfield(defaultImage, preview = false) {
         }
       }
     }
-    cfg=profiles[scene]
-    cfg.motion=profiles.snow.motion
+    cfg=slot?.p||profiles[scene]
+    if(!slot)cfg.motion=profiles.snow.motion
     if(cfg.crop?.seed)extracted=cfg.crop.seed
     active=last.active
     panel.hidden=last.hidden
@@ -3328,6 +3751,9 @@ async function starfield(defaultImage, preview = false) {
         if(!e.repeat)cancelCrop()
       }
       return
+    }
+    if(e.key==='Escape'&&(editing||deleting)&&!panel.hidden){
+      e.preventDefault();e.stopImmediatePropagation();closeLib();return
     }
     if((e.ctrlKey && e.altKey && e.code==='KeyB' && !e.shiftKey) || (e.key==='Escape' && !panel.hidden)){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle()
@@ -3361,7 +3787,9 @@ async function starfield(defaultImage, preview = false) {
   }
   controls[key]={
     snapshot:supported=>({
-      cfg:{...(supported?.crop?cfg:coverProfile(cfg))},record:record(),
+      ...(slot&&!supported?.library
+          ?{cfg:{...profiles[scene]},record:record()}
+          :{cfg:{...(supported?.crop?cfg:coverProfile(cfg))},record:record()}),
       active,hidden:panel.hidden,scroll:panel.scrollTop,focus:shadow.activeElement?.id,priorFocus,
       toneExpanded:advanced.open,
       fontDraft:fontPicker.value==='custom'?[fontName.value,fontName.selectionStart,fontName.selectionEnd]:null}),
@@ -3418,7 +3846,7 @@ async function starfield(defaultImage, preview = false) {
     status(old?'外观已热更新 · 当前设置已保留':preview?'离线预览 · 设置与客户端分开':'更换壁纸后，点击保存外观')
     if(!old && preview)toggle()
     else if(!old)info('星幕 V2 已启用 · Ctrl + Alt + B 调节外观')
-    else if(active && panel.hidden)info('星幕 V2 · 外观已更新')
+    else if(active && panel.hidden)info('星幕 V2 · 自定义主题与 Dot 已更新')
   }catch(error){
     dispose()
     document.adoptedStyleSheets=priorSheets
