@@ -78,7 +78,7 @@ async function starfield(defaultImage, preview = false) {
   const names={fjord:'潮汐',ink:'松烟',orbit:'星轨',snow:'自定'}
   const themes=/*PALETTE*/{}
   // Keep the ink drawing and semantic colours intact. Only the reading palette changes.
-  Object.assign(themes.ink,{text:'#000',bright:'#000',secondary:'#000',hint:'#494949'})
+  Object.assign(themes.ink,{text:'#000000',bright:'#000000',secondary:'#000000',hint:'#494949'})
   // Preserve the original mixed Latin / CJK typeface of the ink scene.
   const inkFace='Georgia,"Songti SC","STSong","SimSun",serif'
   const typefaces={
@@ -101,14 +101,15 @@ async function starfield(defaultImage, preview = false) {
     return cfg.fontName?JSON.stringify(cfg.fontName)+','+(fallback||'system-ui,"Microsoft YaHei",sans-serif'):fallback
   }
   // Sample the unfiltered image once per wallpaper. Only the small copy is read back.
-  function sampleWallpaper(canvas){
+  function sampleWallpaper(canvas,rect=null){
     try{
       if(!canvas?.width||!canvas.height)return null
       const small=document.createElement('canvas')
-      const w=small.width=Math.min(canvas.width,64)
-      const h=small.height=Math.min(canvas.height,64)
-      const ctx=small.getContext('2d')
-      ctx.drawImage(canvas,0,0,w,h)
+      const w=small.width=Math.min(rect?.[2]||canvas.width,64)
+      const h=small.height=Math.min(rect?.[3]||canvas.height,64)
+      const ctx=small.getContext('2d',{willReadFrequently:true})
+      if(rect)ctx.drawImage(canvas,...rect,0,0,w,h)
+      else ctx.drawImage(canvas,0,0,w,h)
       const pixels=ctx.getImageData(0,0,w,h).data
       const bucket=()=>({area:0,score:0,r:0,g:0,b:0})
       const hues=Array.from({length:24},bucket), all=bucket()
@@ -239,16 +240,286 @@ async function starfield(defaultImage, preview = false) {
   function hostToneCSS(t,untinted){
     return `html[data-summit]{
       --sum-sidebar:${untinted?'0 0 0':t.side};--sum-composer:${untinted?'0 0 0':t.editor};
-      --sum-text:${t.text};--sum-secondary:${t.secondary};--sum-hint:${t.hint};--sum-link:${t.accent};
+      --sum-text:${t.text};--sum-secondary:${t.secondary};--sum-hint:${t.hint};--sum-link:${t.link||t.accent};
       --sum-accent:${t.accent};--sum-bubble:${t.bubble};--sum-card:${t.card};--sum-inline:${t.inline};
       --sum-line:${t.ring};--sum-selected:${t.active};--sum-selected-hover:color-mix(in srgb,${t.accent} 16%,${t.active});
       --sum-hover:color-mix(in srgb,${t.accent} 16%,transparent)
     }`
   }
+  // Resolve wallpaper luminance independently from the selected accent.
+  // Read only a small immutable copy per crop. Scroll and token streaming do
+  // not touch the bitmap. Window changes reuse the same pixels.
+  const schemes={default:'主题默认',auto:'自动',light:'浅色',dark:'深色'}
+  const letters={text:'正文',secondary:'辅助文字'}
+  function readLetters(src){
+    const result={light:{},dark:{}}
+    for(const mode of ['light','dark'])for(const prop of Object.keys(letters)){
+      const value=src?.[mode]?.[prop]
+      if(validColor(value))result[mode][prop]=value.toLowerCase()
+    }
+    return result
+  }
+  const nativeLight=(k,host)=>k==='ink'||(k==='snow'&&host)
+  const rgbHex=rgb=>asHex(rgb.split(' ').map(Number))
+  const contrast=(a,b)=>Math.max(a,b)/Math.min(a,b)
+  const linear=Array.from({length:256},(_,v)=>v<=10?v/3294.6:((v/255+.055)/1.055)**2.4)
+  function level(rgb){
+    return .05+.2126*linear[Math.round(rgb[0])]+.7152*linear[Math.round(rgb[1])]+.0722*linear[Math.round(rgb[2])]
+  }
+  const mixRGB=(a,b,v)=>[a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v,a[2]+(b[2]-a[2])*v]
+  let lightMap=null,lastLook=null,resizeLook
+  function measureImage(src,rect){
+    if(!src?.width)return null
+    const [x,y,w,h]=rect||[0,0,src.width,src.height]
+    const copy=document.createElement('canvas')
+    copy.width=80;copy.height=52
+    const context=copy.getContext('2d',{willReadFrequently:true})
+    try{
+      context.drawImage(src,x,y,w,h,0,0,80,52)
+      return {pixels:context.getImageData(0,0,80,52).data,aspect:w/h}
+    }catch{return null}
+  }
+  function visibleRegions(data){
+    if(!data)return null
+    const screen=innerWidth/Math.max(1,innerHeight)
+    const size=innerWidth+'x'+innerHeight
+    if(data.key===size)return data.groups
+    // object-fit: cover. Measure the central reading band separately from
+    // the navigation and composer, including both tails of a mixed picture.
+    const sx=Math.min(1,screen/data.aspect),sy=Math.min(1,data.aspect/screen)
+    const zones=[[],[],[]]
+    const side=innerWidth<=825?0:clampCrop(240/innerWidth,.12,.26)
+    for(let j=0;j<27;j++)for(let i=0;i<41;i++){
+      const u=(i+.5)/41,v=(j+.5)/27
+      const tx=(u-side)/(1-side)
+      const group=u<side?1:tx<.15||tx>.85||v<.085?-1:v>.84?2:0
+      if(group<0)continue
+      const index=4*(Math.floor(52*(.5+(v-.5)*sy))*80+Math.floor(80*(.5+(u-.5)*sx)))
+      const p=data.pixels
+      zones[group].push([p[index],p[index+1],p[index+2],p[index+3]/255])
+    }
+    data.groups=zones.map(row=>{
+      if(!row.length)return []
+      row.sort((a,b)=>level(a)-level(b))
+      return Array.from({length:41},(_,j)=>row[Math.round((row.length-1)*(.01+.98*j/40))])
+    })
+    const row=data.groups[0]
+    data.center=asHex([0,1,2].map(k=>row.reduce((sum,p)=>sum+p[k],0)/row.length))
+    data.key=size
+    return data.groups
+  }
+  function themeCandidate(light,seed,scheme){
+    const original=themes[scene]||panelThemes[light?'daylight':'snow']
+    const {mode,parts}=cfg.tone
+    const source=mode==='manual'?cfg.tone.seed:mode==='auto'?seed:null
+    const custom=cfg.letters[light?'light':'dark']
+    const adjusted=scheme!=='default'||Object.keys(custom).length>0
+    const alternate=scene==='snow'||light!==(scene==='ink')
+    const generated=source||adjusted&&alternate&&original.accent
+    const base=scene==='snow'?{...themes.fjord,width:'min(63vw,1210px)',radius:18,item:10,protect:0}:original
+    let tuned=null
+    if(generated){
+      const overrides=mode==='manual'?parts:{}
+      const id=JSON.stringify([generated,light,overrides])
+      if(cachedTone?.id!==id)cachedTone={id,value:makeTone(generated,light,overrides)}
+      tuned=cachedTone.value
+    }
+    const t={...base,...tuned}
+    if(!adjusted&&!tuned&&scene==='snow')Object.assign(t,{
+      text:light?'#252136':'#f1eff6',secondary:light?'#50485f':'#c2bfc7',
+      base:light?'245 244 249':'19 17 22',side:light?'248 247 252':'17 15 20',editor:light?'248 247 252':'19 17 22'
+    })
+    if(adjusted){
+      if(light!== (scene==='ink')||scene==='snow'){
+        const semantic=themes[light?'ink':'fjord']
+        for(const key of ['added','removed','syntax'])t[key]=semantic[key]
+      }
+      const backgrounds=[t.panel,t.bubble,t.active,t.cap,t.code,rgbHex(t.card),rgbHex(t.side),rgbHex(t.editor)]
+      for(const k of Object.keys(letters))if(custom[k]){
+        t[k]=fitColor(custom[k],backgrounds,light?'#000000':'#ffffff',4.5)
+        if(k==='text')t.bright=t.text
+        else t.hint=t.secondary
+      }
+      // Do not carry a dark accent or a translucent text colour across modes.
+      t.protect=0
+    }
+    return {light,t,original,tuned,adjusted,custom}
+  }
+  function estimate(option,groups,region,center,scheme){
+    const {t,light}=option
+    const legacy=scheme==='default'
+    const pole=light?'#ffffff':'#000000'
+    const opacity=cfg.opacity/100*(legacy&&scene==='snow'&&light&&!option.adjusted?.52:1)
+    const back=channels(rgbHex(t.base)),text=luminance(t.text)
+    const bespoke=region?.dim&&region.mode==='manual'
+    const smart=!legacy&&!region?.dim&&region?.assist!==false
+    const tint=bespoke?region.color:legacy&&region?.dim?region.color:
+      blend(pole,center||rgbHex(t.base),light?.085:.095)
+    const shade=channels(tint)
+    const current=region?.dim?region.power:0
+    const clear=!light&&cfg.untinted
+    const surfaces=[shade,clear?[0,0,0]:t.side.split(' ').map(Number),clear?[0,0,0]:t.editor.split(' ').map(Number)]
+    let score=0,power=0,worst=21
+    const layers=[0,cfg.side/100,cfg.input/100]
+    for(let g=0;g<3;g++){
+      const samples=groups?.[g]
+      if(!samples?.length)continue
+      let debt=0,loss=0,peak=0
+      const check=light?y=>y>=text*4.65:y=>y*4.65<=text
+      for(const pixel of samples){
+        const ground=mixRGB(back,pixel,opacity*pixel[3]*(g===1?1:1-cfg.shade/100))
+        const at=v=>level(mixRGB(ground,surfaces[g],v))
+        const initial=g?layers[g]:current/100
+        const y=at(initial)
+        if(!check(y)){
+          let lo=initial,hi=1
+          for(let j=0;j<7;j++){
+            const mid=(lo+hi)/2
+            if(check(at(mid)))hi=mid
+            else lo=mid
+          }
+          peak=Math.max(peak,hi)
+          debt+=hi-initial
+          loss+=Math.max(0,1-(light?y/text:text/y)/4.65)
+        }
+        if(!g&&!smart)worst=Math.min(worst,contrast(text,y))
+      }
+      score+=[.82,.09,.09][g]*(.45*peak+.35*debt/samples.length+.2*loss/samples.length)
+      if(!g)power=Math.ceil(peak*100)
+      else if(!legacy&&layers[g]>0&&peak>layers[g])layers[g]=peak
+    }
+    if(!smart)power=current
+    const coating={dim:smart?power>0:!!region?.dim,power,color:tint}
+    if(smart&&groups?.[0])for(const pix of groups[0]){
+      const bg=mixRGB(back,pix,opacity*pix[3]*(1-cfg.shade/100))
+      worst=Math.min(worst,contrast(text,level(mixRGB(bg,shade,power/100))))
+    }
+    if(!legacy&&groups?.[0]?.length){
+      // Links sit on the wallpaper, whereas the accent also fills buttons.
+      // Preserve that button colour and only adapt the inline variant.
+      const bound=light?text*worst:text/worst
+      const improve=(value,target)=>{
+        const enough=color=>light?luminance(color)*target<=bound:luminance(color)>=bound*target
+        if(enough(value)||worst<target)return value
+        let lo=0,hi=1
+        for(let i=0;i<8;i++){
+          const mid=(lo+hi)/2
+          if(enough(blend(value,t.text,mid)))hi=mid
+          else lo=mid
+        }
+        return blend(value,t.text,hi)
+      }
+      t.link=improve(t.accent,Math.min(4.5,worst*.81))
+      if(!option.custom.secondary)t.hint=improve(t.hint,Math.min(4.5,worst*.78))
+    }
+    return {...option,smart,score,coating,opacity,worst,side:layers[1],input:layers[2]}
+  }
+  function planAppearance(scheme,map,seed,center,region,host){
+    const groups=visibleRegions(map)
+    const candidate=light=>estimate(themeCandidate(light,seed,scheme),groups,region,map?.center||center,scheme)
+    if(scheme==='auto'&&groups){
+      const day=candidate(true),night=candidate(false)
+      if(Math.abs(day.score-night.score)>.015)return day.score<night.score?day:night
+    }
+    return candidate(scheme==='light'||(scheme!=='dark'&&nativeLight(scene,host)))
+  }
+  function liveAppearance(host){
+    if(!lightMap)lightMap=measureImage(preview&&scene==='snow'&&!cfg.image?$('[data-scene=snow] canvas'):canvas)
+    if(cfg.tone.mode==='auto'&&extracted===undefined)resolvedTone(nativeLight(scene,host))
+    const key=JSON.stringify([cfg.scheme,cfg.tone,cfg.letters,host,innerWidth,innerHeight,cfg.crop,cfg.opacity,cfg.shade,cfg.side,cfg.input,cfg.untinted,extracted])
+    if(lastLook?.map===lightMap&&lastLook.key===key)return lastLook.plan
+    const plan=planAppearance(cfg.scheme,lightMap,extracted,lightMap?.center||extracted,cfg.crop,host)
+    lastLook={map:lightMap,key,plan}
+    return plan
+  }
+  const schemeButtons=(attr)=>Object.entries(schemes).map(([k,name])=>
+    '<button type="button" data-'+attr+'="'+k+'">'+name+'</button>').join('')
+  function described(plan,scheme){
+    const mode=plan.light?'浅色':'深色'
+    return (scheme==='auto'?'自动 · ':'')+mode+(plan.smart&&plan.coating.power?' · 底纹 '+plan.coating.power+'%':'')
+  }
+  function syncScheme(plan){
+    const {light,custom,t,adjusted}=plan
+    const key=light?'light':'dark'
+    const enabled=active&&adjusted
+    if(enabled)controls.style.setProperty('--panel-scheme',key)
+    else controls.style.removeProperty('--panel-scheme')
+    controls.toggleAttribute('data-paper',active?light:lightMode)
+    for(const b of shadow.querySelectorAll('[data-scheme]'))b.setAttribute('aria-pressed',b.dataset.scheme===cfg.scheme)
+    $('#schemeHint').textContent=described(plan,cfg.scheme)
+    const requested=Object.entries(custom)
+    const corrected=requested.some(([k,v])=>t[k]!==v)
+    const ratio=plan.worst<21?'正文参考对比度 '+plan.worst.toFixed(1)+'∶1':''
+    $('#letterHint').textContent=[light?'浅色模式':'深色模式',ratio,
+      corrected?'为可读性修正了明暗':'',plan.worst<4.5?'对比度偏低，可调整正文底纹':''].filter(Boolean).join(' · ')
+    $('#letterReset').disabled=!requested.length
+    for(const k of Object.keys(letters)){
+      const picker=$('[data-letter-color='+k+']'),field=$('[data-letter-hex='+k+']')
+      const v=custom[k]||t[k]
+      picker.value=v
+      if(shadow.activeElement!==field||field.dataset.mode!==key){
+        field.value=v.toUpperCase();field.removeAttribute('aria-invalid')
+      }
+      field.dataset.mode=key
+      picker.parentElement.toggleAttribute('data-set',!!custom[k])
+      picker.parentElement.querySelector('button').disabled=!custom[k]
+    }
+  }
+  function bindAppearance(){
+    for(const b of shadow.querySelectorAll('[data-scheme]'))b.onclick=()=>{
+      if(pending||cropEdit)return
+      cfg.scheme=b.dataset.scheme
+      changed()
+    }
+    for(const b of shadow.querySelectorAll('[data-draft]'))b.onclick=()=>{
+      if(!cropEdit||cropEdit.busy)return
+      cropEdit.scheme=b.dataset.draft
+      updateCrop()
+    }
+    for(const k of Object.keys(letters)){
+      const picker=$('[data-letter-color='+k+']'),field=$('[data-letter-hex='+k+']')
+      const set=(v,live=false)=>{
+        const target=cfg.letters[field.dataset.mode]
+        if(validColor(v))target[k]=v.toLowerCase()
+        else delete target[k]
+        toneChanged(live)
+      }
+      picker.oninput=()=>set(picker.value,true)
+      picker.onchange=()=>set(picker.value)
+      field.oninput=()=>{field.dataset.edited='true';field.removeAttribute('aria-invalid')}
+      field.onblur=()=>{
+        if(!field.dataset.edited)return
+        delete field.dataset.edited
+        const v=cleanHex(field.value)
+        if(v){field.value=v.toUpperCase();set(v)}
+        else{
+          field.value=picker.value.toUpperCase()
+          field.setAttribute('aria-invalid','true')
+          $('#letterHint').textContent='请输入六位十六进制色值，原值已保留。'
+        }
+      }
+      field.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();field.blur()}}
+      picker.parentElement.querySelector('button').onclick=()=>set('')
+    }
+    $('#letterReset').onclick=()=>{
+      cfg.letters[$('[data-letter-hex=text]').dataset.mode]={}
+      changed()
+    }
+    for(const id of ['cropOff','cropSmart','cropTune'])$('#'+id).onclick=()=>{
+      if(!cropEdit||cropEdit.busy)return
+      const c=cropEdit.c
+      c.assist=id==='cropSmart'
+      c.dim=id==='cropTune'
+      cropHex.removeAttribute('aria-invalid')
+      updateCrop()
+    }
+  }
   function checked(raw,scene='snow') {
     const t=themes[scene]
     const out=t?{...defaults,blur:0,syncFrost:false,shade:t.shade,side:t.alpha}:{...defaults}
     out.tone=readTone(raw?.tone)
+    out.scheme=Object.hasOwn(schemes,raw?.scheme)?raw.scheme:'default'
+    out.letters=readLetters(raw?.letters)
     if(Object.hasOwn(motionNames,raw?.motion))out.motion=raw.motion
     if(Object.hasOwn(typefaces,raw?.font))out.font=raw.font
     out.fontName=localName(raw?.fontName)
@@ -259,6 +530,16 @@ async function starfield(defaultImage, preview = false) {
     for(const [key,,max] of fields)
       if(Number.isInteger(raw?.[key]))out[key]=Math.min(max,Math.max(0,raw[key]))
     if(raw?.image instanceof Blob)out.image=raw.image
+    if(out.image&&raw?.crop){
+      const edit=readCrop(raw.crop)
+      if(edit){
+        out.crop=edit
+        if(raw.original instanceof Blob){
+          out.cover=out.image
+          out.image=raw.original
+        }
+      }
+    }
     return out
   }
   function unpack(record){
@@ -267,15 +548,22 @@ async function starfield(defaultImage, preview = false) {
     for(const k of Object.keys(themes))profiles[k]=checked(record?.profiles?.[k],k)
     return {scene,profiles,threadLine:record?.threadLine===true}
   }
-  const prior=old?.snapshot()
+  const prior=old?.snapshot({...names,crop:true})
   // A hot upgrade from older builds can restore saved fonts and colours without
   // replacing any live wallpaper or unsaved slider changes from that build.
   const legacy=prior&&(!Object.hasOwn(prior.cfg,'font')||!Object.hasOwn(prior.cfg,'tone'))
-  const savedSettings=legacy?await storage('read').catch(()=>null):null
+  const savedSettings=(legacy||(prior&&!Object.hasOwn(prior.cfg,'scheme')))?await storage('read').catch(()=>null):null
   let {scene,profiles,threadLine}=unpack(prior ? prior.record||prior.cfg : await storage('read').catch(()=>null))
   let cfg=profiles[scene]
+  function coverProfile(profile){
+    if(!profile.cover||!profile.crop)return profile
+    const {cover,image,...rest}=profile
+    return {...rest,image:cover,original:image}
+  }
   function record(){
-    const {snow,...others}=profiles
+    // Legacy readers see only the framed cover. The new runtime keeps
+    // the untouched original for reopening the editor and high-DPI rendering.
+    const {snow,...others}=Object.fromEntries(Object.entries(profiles).map(([k,p])=>[k,coverProfile(p)]))
     return {...snow,motion:cfg.motion,threadLine,scene,profiles:others}
   }
   cfg.motion=profiles.snow.motion
@@ -725,7 +1013,7 @@ async function starfield(defaultImage, preview = false) {
         --panel-accent:${t.accent};--panel-on:${t.on};--panel-selected:${t.active};
         --panel-scheme:${k==='ink'||k==='daylight'?'light':'dark'}
       }`).join('')}
-    section,#note{
+    section,#note,#cropDialog{
       color-scheme:var(--panel-scheme);
       --edge-color:color-mix(in srgb,var(--panel-accent) 24%,var(--panel-bg));
       --tile:color-mix(in srgb,var(--panel-accent) 7%,var(--panel-bg));
@@ -760,9 +1048,9 @@ async function starfield(defaultImage, preview = false) {
     #close:focus-visible{outline-offset:1px}
     #thumb{position:relative;margin:15px 0 12px;height:105px;border-radius:13px;overflow:hidden}
     #thumb canvas{display:block;width:100%;height:100%;object-fit:cover}
-    #thumb div{position:absolute;inset:0;align-items:flex-end;padding:0 10px 9px 14px;
-      background:radial-gradient(ellipse 49% 40px at 12% calc(100% - 23px),var(--glass) 39%,transparent)}
-    #title{font-weight:600;margin-bottom:5px}
+    #thumb div{position:absolute;inset:auto 0 0;align-items:center;padding:0 10px 9px}
+    #title{font-size:12px;font-weight:600;line-height:18px;padding:3px 9px;border-radius:8px;
+      background:color-mix(in srgb,var(--panel-bg) 86%,transparent);white-space:nowrap}
     #change{background:var(--glass);padding:5px 11px;font-size:12px}
     #sets{background:var(--well);border-radius:11px;padding:3px;margin-bottom:17px}
     #sets button{flex:1;padding:5px 0;border:0;color:var(--panel-sub);background:transparent}
@@ -905,6 +1193,177 @@ async function starfield(defaultImage, preview = false) {
     @media(prefers-reduced-motion:reduce){
       section,#note,button,#motion::before,#scenes::after,input::-webkit-slider-thumb{transition:none!important}
     }
+    :host([data-cropping]) :is(section,#note){visibility:hidden}
+    :host([data-image]) #thumb div{pointer-events:none}
+    :host([data-image]) #thumb button{pointer-events:auto}
+    :host([data-image]) #thumb canvas{cursor:pointer}
+    #thumb canvas:focus-visible{outline:2px solid var(--panel-accent);outline-offset:-3px}
+    #cropDialog{position:fixed;inset:0;margin:auto;padding:0;border-radius:22px;border:1px solid var(--edge-color);
+      color:var(--panel-fg);background:var(--panel-bg);font:13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+      inline-size:min(1096px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 40px);
+      box-shadow:0 26px 100px #07031660;pointer-events:auto;overflow:hidden;-webkit-app-region:no-drag;user-select:none}
+    #cropDialog[open]{display:flex;flex-direction:column}
+    #cropDialog::backdrop{background:#07071099;pointer-events:auto}
+    @keyframes crop-in{from{opacity:0;transform:translateY(5px) scale(.982)}to{opacity:1;transform:none}}
+    :host([data-motion]) #cropDialog[open]{animation:crop-in 180ms var(--ease)}
+    #cropHead{padding:17px 24px 13px}
+    #cropHead>div{display:flex;align-items:center;gap:12px}
+    #cropTitle{letter-spacing:.5px}
+    #cropTag{font-size:12px;color:var(--panel-accent);background:var(--glint);border-radius:20px;padding:3px 11px}
+    #cropClose{width:30px;height:30px;padding:0;font-size:21px;line-height:1;border-radius:50%;border:none;color:var(--panel-sub)}
+    #cropBody{display:grid;grid-template-columns:minmax(0,1fr) clamp(322px,35%,394px);gap:24px;min-height:0;overflow:auto;
+      padding:4px 24px 20px;scrollbar-width:thin;overscroll-behavior:contain}
+    #cropBody>div{min-width:0}
+    #cropLeft{display:flex;flex-direction:column}
+    #cropBody b{font-size:14px;font-weight:600}
+    #cropDialog small{font-size:12px;letter-spacing:0}
+    .cropBar{height:38px;margin-bottom:9px;flex-shrink:0}
+    .cropGroup{display:flex;gap:2px;background:var(--well);border-radius:10px;padding:3px}
+    .cropGroup button{padding:4px 10px;color:var(--panel-sub);border:none;border-radius:8px;font-size:12px;background:transparent}
+    .cropGroup button[aria-pressed=true]{background:var(--panel-selected);color:var(--panel-fg);box-shadow:inset 0 0 0 1px var(--edge-color)}
+    #cropMat{background:color-mix(in srgb,#090716 24%,var(--well));border:1px solid var(--edge-color);
+      position:relative;border-radius:14px;min-height:clamp(234px,39dvh,404px);flex:auto;overflow:hidden}
+    #cropStage{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);touch-action:none;cursor:crosshair;
+      background:var(--panel-bg);-webkit-user-drag:none}
+    #cropSource{display:block;width:100%;height:100%;pointer-events:none}
+    #cropBox{position:absolute;cursor:move;box-shadow:0 0 0 1px #fff,0 0 0 3000px #0708169e,inset 0 0 0 1px #0004}
+    #cropBox:focus-visible{outline:1px solid var(--panel-accent);outline-offset:0}
+    #cropBox:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.36;
+      background:linear-gradient(90deg,transparent calc(100% - 1px),#fffc 0) 0 0/33.3333% 100%,
+      linear-gradient(transparent calc(100% - 1px),#fffc 0) 0 0/100% 33.3333%}
+    #cropBox:hover:before,#cropStage[data-drag] #cropBox:before{opacity:.72}
+    #cropBox i{position:absolute;width:22px;height:22px;display:grid;place-items:center}
+    #cropBox i:before{content:"";display:block;width:11px;height:11px;background:#fff;border-radius:50%;box-shadow:0 1px 5px #0008}
+    #cropBox [data-grip*=n]{top:-11px}#cropBox [data-grip*=s]{bottom:-11px}
+    #cropBox [data-grip*=e]{right:-11px}#cropBox [data-grip*=w]{left:-11px}
+    #cropBox :is([data-grip=ne],[data-grip=sw]){cursor:nesw-resize}
+    #cropBox :is([data-grip=nw],[data-grip=se]){cursor:nwse-resize}
+    #cropBox :is([data-grip=n],[data-grip=s]){left:15%;width:70%;cursor:ns-resize}
+    #cropBox :is([data-grip=n],[data-grip=s]):before{width:20px;height:4px;border-radius:4px}
+    #cropBox :is([data-grip=w],[data-grip=e]){top:15%;height:70%;cursor:ew-resize}
+    #cropBox :is([data-grip=w],[data-grip=e]):before{height:20px;width:4px;border-radius:4px}
+    #cropTools{margin-top:10px}
+    #cropTools button{font-size:12px;padding:4px 9px}
+    #cropTools :is(#cropIn,#cropOut){font-size:17px;width:28px;height:28px;line-height:18px;padding:0}
+    #cropSize{font-variant-numeric:tabular-nums;color:var(--panel-sub)}
+    #cropGuide{margin-top:6px}
+    #cropFont{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%}
+    #cropPreview{isolation:isolate;position:relative;display:flex;overflow:hidden;border-radius:14px;min-height:172px;
+      height:clamp(186px,27dvh,248px);color:var(--p-text);background:rgb(var(--p-base));
+      font:13px/1.55 var(--p-font);box-shadow:0 0 0 1px var(--edge-color)}
+    #cropScene{z-index:-1;width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+    #cropRail{width:15%;padding:14px 8px;display:flex;flex-direction:column;gap:13px;
+      background:var(--p-side);color:var(--p-text)}
+    #cropRail svg{margin-left:4px}
+    #cropRail span{height:4px;border-radius:6px;background:currentColor;opacity:.35}
+    #cropRail span:nth-of-type(1){background:var(--p-link);opacity:.9}
+    #cropRail span:last-child{width:60%}
+    #cropChat{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:12px 7%}
+    #cropBubble{align-self:end;background:var(--p-bubble);border-radius:13px;padding:5px 10px;max-width:100%}
+    #cropText{overflow:hidden;flex:1;display:flex;justify-content:center;flex-direction:column;line-height:1.58}
+    #cropText>span{font-size:12px;color:var(--p-prose-link,var(--p-link))}
+    #cropInput{display:flex;gap:8px;align-items:center;font-size:12px;padding:6px 9px;border-radius:12px;
+      background:var(--p-input);color:var(--p-sub);box-shadow:inset 0 0 0 1px var(--p-line)}
+    #cropInput div{margin-left:auto;border-radius:50%;width:19px;height:19px;display:grid;place-items:center;background:var(--p-link);color:var(--p-on)}
+    #cropOptions{margin-top:16px;border-top:1px solid var(--edge-color);padding-top:14px}
+    #cropOptions label[for=cropDim]{margin:0}
+    #cropDim{appearance:none;display:block;position:relative;flex:none;width:33px;height:19px;border:0;
+      border-radius:20px;background:var(--track);margin:0}
+    #cropDim:before{content:"";position:absolute;left:3px;top:3px;width:13px;height:13px;border-radius:50%;border:0;background:var(--panel-fg);transform:none}
+    #cropDim:checked{background:var(--panel-accent)}
+    #cropDim:checked:before{left:17px;background:var(--panel-on);border:none;transform:none;box-sizing:border-box}
+    #cropAdjust{margin-top:12px}
+    #cropToneRow{flex-wrap:wrap}
+    #cropValue{gap:5px;border-radius:9px;padding:4px 6px;background:var(--well);border:1px solid var(--edge-color)}
+    #cropHex{border:0;border-radius:3px;background:none;width:61px;font:12px Consolas,monospace;color:var(--panel-fg);padding:1px}
+    #cropHex[aria-invalid=true]{outline:1px solid #ef7766}
+    #cropColor{border:1px solid var(--edge-color);border-radius:6px;width:22px;height:22px;background:none;padding:0;overflow:hidden;cursor:pointer}
+    #cropColor::-webkit-color-swatch-wrapper{padding:0}
+    #cropColor::-webkit-color-swatch{border:none}
+    #cropHelp{display:block;margin-top:9px;min-height:18px}
+    #cropFoot{padding:14px 24px;border-top:1px solid var(--edge-color);gap:8px;flex-wrap:wrap}
+    #cropFoot>div{margin-left:auto}
+    #cropFoot button{min-width:76px;padding:8px 16px}
+    #cropApply{background:var(--panel-accent);color:var(--panel-on);border-color:transparent;font-weight:600}
+    @media(max-width:825px){
+      #cropDialog{inline-size:min(594px,calc(100vw - 18px));max-height:calc(100dvh - 18px);border-radius:16px}
+      #cropBody{grid-template-columns:minmax(0,1fr);gap:10px;padding:0 15px 14px}
+      #cropMat{min-height:clamp(165px,29dvh,300px)}
+      #cropHead,#cropFoot{padding:10px 15px}
+      #cropFoot small{font-size:11px}
+      #cropDialog .cropGroup button{padding-inline:7px}
+      #cropPreview{height:192px}
+      #cropTools{flex-wrap:wrap}
+      #cropFoot>div{flex:1;justify-content:flex-end}
+    }
+    @media(max-height:540px){#cropHead,#cropFoot{padding-block:6px}#cropFoot small{display:none}}
+    #cropFont{margin-left:auto;max-width:55%}
+    #cropFull{padding:4px 9px;font-size:12px;color:var(--panel-accent)}
+    #cropDialog .cropDetail{display:none}
+    #cropDraw[aria-pressed=true]{background:var(--panel-selected);border-color:var(--panel-accent)}
+    #cropStage[data-draw] #cropBox,#cropStage[data-draw] #cropBox i{cursor:crosshair}
+    #cropDialog[data-full]{position:fixed;margin:0;inline-size:100vw;height:100dvh;max-height:none;border:0;border-radius:0}
+    #cropDialog[data-full] :is(#cropHead,#cropLeft,#cropFoot,#cropOptions,.cropBar b,#cropFont){display:none}
+    #cropDialog[data-full] #cropBody{display:block;padding:0;overflow:hidden}
+    #cropDialog[data-full] .cropBar{position:absolute;top:14px;right:18px;height:auto;z-index:2;margin:0}
+    #cropDialog[data-full] #cropFull{padding:8px 15px;background:var(--panel-bg);box-shadow:0 3px 12px #0002}
+    #cropDialog[data-full] #cropPreview{height:100dvh;border-radius:0;font-size:var(--p-size);line-height:1.75}
+    #cropDialog[data-full] #cropRail{width:clamp(188px,17vw,265px);padding:25px 21px;gap:23px}
+    #cropDialog[data-full] #cropRail svg{display:none}
+    #cropDialog[data-full] #cropRail span{display:none}
+    #cropDialog[data-full] #cropRail .cropDetail{font-size:14px;padding:0 2px}
+    #cropRail .cropDetail div{padding:8px 12px;margin:4px -6px}
+    #cropRail .cropDetail .cropCurrent{border-radius:10px;background:var(--p-active)}
+    #cropRail .cropDetail small{display:block;margin:26px 6px 12px;color:var(--p-sub)}
+    #cropRail .cropDetail b{font:600 17px "Segoe UI",sans-serif;display:block;margin:0 5px 18px}
+    #cropDialog[data-full] #cropChat{height:100%;overflow:auto;max-width:100%;gap:24px;padding:clamp(65px,13dvh,170px) max(22px,calc((100% - var(--p-width) - clamp(188px,17vw,265px)) / 2)) 30px}
+    #cropDialog[data-full] #cropBubble{padding:10px 16px;border-radius:18px}
+    #cropDialog[data-full] #cropText{min-height:max-content;justify-content:flex-start;gap:15px}
+    #cropDialog[data-full] #cropText b{font-size:1.36em}
+    #cropDialog[data-full] #cropText span{font-size:.94em}
+    #cropDialog[data-full] #cropInput{padding:14px 20px;min-height:88px;font-size:14px;border-radius:22px;align-items:flex-start}
+    #cropDialog[data-full] #cropInput div{width:29px;height:29px;align-self:flex-end}
+    #cropDialog[data-full] .cropDetail{display:block}
+    #cropDialog[data-full] #cropCard{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;
+      border-radius:14px;border:1px solid var(--p-line);background:var(--p-card);padding:17px 19px}
+    #cropCard span{color:var(--p-sub)}
+    @media(min-width:826px){#cropOptions{min-height:154px}}
+    @media(max-width:825px){
+      #cropDialog[data-full] #cropRail{display:none}
+      #cropDialog[data-full] #cropChat{padding-inline:7%}
+      #cropFoot small{display:none}
+      #cropDialog #cropFoot>div{margin:0}
+      #cropDialog #cropFoot button{flex:auto}
+      #cropTools>div{gap:5px}
+      #cropTools button{padding-inline:6px}
+      #cropFont{max-width:48%}
+    }
+    @media(max-width:375px){#cropSize{font-size:11px}#cropTools{gap:3px}#cropTools>div{margin-left:auto}#cropTools :is(#cropIn,#cropOut){width:22px}}
+    @media(max-height:480px){#cropDialog[data-full] #cropChat{padding-block:56px 15px;gap:12px}}
+    :host([data-paper]) :is(section,#cropDialog){--well:color-mix(in srgb,var(--panel-fg) 6%,var(--panel-bg))}
+    .schemeRow{margin:0 0 8px}
+    .schemeRow .cropGroup{flex:1;max-width:226px}
+    .schemeRow .cropGroup button{padding:5px 3px;flex:1}
+    .schemeRow .cropGroup button:first-child{flex:1.6}
+    #letterAdvanced{margin:0 0 11px;font-size:12px}
+    #letterAdvanced summary{cursor:pointer;user-select:none;padding-block:3px}
+    #letterAdvanced summary:focus-visible{outline:2px solid var(--panel-accent)}
+    #schemeHint{float:right;color:var(--panel-sub)}
+    #letterAdvanced label{padding:4px 0;gap:8px}
+    #letterAdvanced label span{flex:1}
+    #letterAdvanced label[data-set] span::after{content:" •";color:var(--panel-accent)}
+    #letterAdvanced input[type=color]{width:24px;height:24px;padding:0;border-radius:7px;border:1px solid var(--edge-color);overflow:hidden;background:transparent;cursor:pointer}
+    #letterAdvanced input::-webkit-color-swatch-wrapper{padding:0}
+    #letterAdvanced input::-webkit-color-swatch{border:0}
+    #letterAdvanced [data-letter-hex]{background:var(--well);border:1px solid var(--edge-color);width:78px;padding:5px 6px;color:var(--panel-fg);font:12px Consolas,monospace;border-radius:7px}
+    #letterAdvanced [aria-invalid=true]{outline:1px solid #ed8076}
+    #letterAdvanced button{padding:4px 9px;font-size:12px}
+    #letterReset{margin:6px 0 2px;width:100%}
+    #letterHint{display:block;line-height:1.6;margin-top:5px}
+    #cropOptions{min-height:185px}
+    #cropVeilRow{margin-top:12px}
+    #cropOptions #cropHelp{min-height:34px}
+    @media(max-width:360px){.schemeRow{gap:4px}.schemeRow .cropGroup button{font-size:11px;padding-inline:1px}}
   `)
   shadow.adoptedStyleSheets=[ui]
   shadow.innerHTML=`<section hidden aria-label="星幕外观">
@@ -916,6 +1375,15 @@ async function starfield(defaultImage, preview = false) {
     <button id="change">更换壁纸</button></div></div>
     <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif">
     <div class="row" id="sets">${Object.keys(presets).map(p=>'<button>'+p+'</button>').join('')}</div>
+    <div class="row schemeRow"><span>外观模式</span>
+      <div class="cropGroup" role="group" aria-label="外观模式">${schemeButtons('scheme')}</div>
+    </div>
+    <details id="letterAdvanced">
+      <summary>文字颜色<small id="schemeHint"></small></summary>
+      ${Object.entries(letters).map(([k,label])=>'<label><input data-letter-color="'+k+'" type="color" aria-label="'+label+'颜色"><span>'+label+'</span><input data-letter-hex="'+k+'" maxlength="7" autocomplete="off" spellcheck="false" aria-label="'+label+'色值"><button type="button">自动</button></label>').join('')}
+      <small id="letterHint" aria-live="polite"></small>
+      <button type="button" id="letterReset">本模式文字跟随配色</button>
+    </details>
     <div id="tones">
       <div class="row">
         <span>主题色</span>
@@ -962,7 +1430,73 @@ async function starfield(defaultImage, preview = false) {
     <div class="row"><button id="reset">恢复默认</button><button id="save">保存外观</button></div>
     <footer class="row"><button id="toggle">原始外观</button><button id="undo">上次保存</button><button id="wipe">清除记录</button></footer>
     <small id="status" role="status"></small>
-  </section><div id="note" hidden></div><div id="rail" aria-hidden="true"></div>`
+  </section><div id="note" hidden></div><div id="rail" aria-hidden="true"></div>
+  <dialog id="cropDialog" aria-labelledby="cropTitle">
+    <div id="cropHead" class="row">
+      <div><strong id="cropTitle">调整壁纸</strong><span id="cropTag"></span></div>
+      <button type="button" id="cropClose" aria-label="取消并关闭">×</button>
+    </div>
+    <div id="cropBody">
+      <div id="cropLeft">
+        <div class="row cropBar"><b>显示区域</b>
+          <div class="cropGroup" role="group" aria-label="框选比例">
+            <button data-aspect="window">当前窗口</button><button data-aspect="wide">16∶9</button><button data-aspect="free">自由</button>
+          </div>
+        </div>
+        <div id="cropMat">
+          <div id="cropStage">
+            <canvas id="cropSource"></canvas>
+            <div id="cropBox" tabindex="0" role="group" aria-label="移动选框，方向键微调，加减号缩放" aria-describedby="cropGuide">
+              <i data-grip="n"></i><i data-grip="e"></i><i data-grip="s"></i><i data-grip="w"></i>
+              <i data-grip="ne"></i><i data-grip="nw"></i><i data-grip="se"></i><i data-grip="sw"></i>
+            </div>
+          </div>
+        </div>
+        <div id="cropTools" class="row"><output id="cropSize"></output>
+          <div class="row"><button id="cropDraw" aria-pressed="false" title="在原图任意位置按下并拖动">重新框选</button><button id="cropOut" aria-label="缩小画面">−</button><button id="cropIn" aria-label="放大画面">+</button><button id="cropReset">重置选框</button></div>
+        </div>
+        <small id="cropGuide">拖动移位，拖边角调整大小。滚轮缩放，方向键微调。</small>
+      </div>
+      <div id="cropRight">
+        <div class="row cropBar"><b>会话预览</b><small id="cropFont"></small><button id="cropFull" type="button" aria-pressed="false">整窗预览</button></div>
+        <div id="cropPreview" aria-label="当前字体与配色预览">
+          <canvas id="cropScene"></canvas>
+          <div id="cropRail" aria-hidden="true"><div class="cropDetail"><b>星幕</b><div>＋　新建会话</div><div>搜索</div><small>项目</small><div class="cropCurrent">傍晚散步路线</div><div>周末的摄影计划</div><div>湖边观鸟笔记</div></div><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="2.5"/><path d="M6 2v12"/></svg><span></span><span></span><span></span></div>
+          <div id="cropChat">
+            <div id="cropBubble">傍晚去哪儿散步？</div>
+            <div id="cropText"><b>沿湖走一圈</b><div>从西岸出发，趁日落前到桥上看晚霞。</div><div class="cropDetail">今天的风很轻，适合从林荫道慢慢走过去。等路灯亮起来，再沿着湖边的小路往回走。</div><div class="cropDetail" id="cropCard">西岸　→　石桥　→　林荫道 <span>2.8 km　约 40 分钟</span></div><span>查看路线 ↗</span></div>
+            <div id="cropInput"><span>＋</span> 继续对话<div>↑</div></div>
+          </div>
+        </div>
+        <div id="cropOptions">
+          <div class="row schemeRow"><span>外观模式</span>
+            <div class="cropGroup" role="group" aria-label="预览外观模式">${schemeButtons('draft')}</div>
+          </div>
+          <div class="row" id="cropVeilRow"><b>正文区域底纹</b>
+            <div class="cropGroup" id="cropStrategy" role="group" aria-label="正文底纹方式">
+              <button type="button" id="cropOff">关闭</button><button type="button" id="cropSmart">自动</button><button type="button" id="cropTune">手动</button>
+            </div>
+            <input type="checkbox" id="cropDim" role="switch" aria-label="正文区域底纹">
+          </div>
+          <div id="cropAdjust" hidden>
+            <label for="cropPower">强度<output id="cropPowerVal"></output></label>
+            <input type="range" min="0" max="100" step="1" id="cropPower">
+            <div class="row" id="cropToneRow"><span>色调</span>
+              <div class="cropGroup" role="group" aria-label="压暗色调">
+                <button id="cropAuto">自动</button><button id="cropManual">手动</button>
+              </div>
+              <div class="row" id="cropValue"><input id="cropColor" type="color" aria-label="压暗颜色"><input id="cropHex" aria-label="十六进制压暗色" type="text" maxlength="7" spellcheck="false" autocomplete="off"></div>
+            </div>
+          </div>
+          <small id="cropHelp"></small>
+        </div>
+      </div>
+    </div>
+    <div id="cropFoot" class="row">
+      <small id="cropStatus" role="status">保留原图，应用后可在外观菜单中保存。</small>
+      <div class="row"><button id="cropCancel">取消</button><button id="cropApply">应用壁纸</button></div>
+    </div>
+  </dialog>`
   const $=s=>shadow.querySelector(s)
   const panel=$('section'), note=$('#note'), picker=$('[type=file]')
   const fontPicker=$('#font'), fontName=$('#fontName'), fontSample=$('#fontSample')
@@ -1000,11 +1534,11 @@ async function starfield(defaultImage, preview = false) {
     $('#toneChips').hidden=advanced.hidden=!manual
     $('#tuneSeed').hidden=manual
     $('#tonePreview').hidden=!tuned
-    if(!tuned){
+    if(!tuned?.colors){
       $('#toneHint').textContent='未能读取壁纸颜色，已沿用主题原色。'
       return
     }
-    const dim=cfg.untinted&&original!==panelThemes.daylight&&scene!=='ink'
+    const dim=cfg.untinted&&!controls.hasAttribute("data-paper")
     const swatches=[tuned.accent,...partKeys.map(k=>dim&&(k==='side'||k==='editor')?'#000000':tuned.colors[k])]
     shadow.querySelectorAll('#tonePreview i').forEach((el,i)=>{
       el.style.backgroundColor=swatches[i]
@@ -1087,6 +1621,7 @@ async function starfield(defaultImage, preview = false) {
       if(e.key==='Enter'&&!e.isComposing){e.preventDefault();commit()}
     }
   }
+  bindAppearance()
   let fontOwner=null
   function showFont(){
     if(fontOwner!==cfg){
@@ -1787,7 +2322,7 @@ async function starfield(defaultImage, preview = false) {
       --composer-font-family:var(--sum-font);font-family:var(--sum-font)!important
     }`
   }
-  function artCSS(t,light,untinted){
+  function artCSS(t,light,untinted,paper,adjusted){
     if(!t)return ''
     const ink=scene==='ink', orbit=scene==='orbit'
     // The native renderer does not use the preview's .markdown wrapper. Both
@@ -1804,7 +2339,7 @@ async function starfield(defaultImage, preview = false) {
     return `
     html[data-summit]{
       --sum-sidebar:${untinted?'0 0 0':t.side};--sum-composer:${untinted?'0 0 0':t.editor};
-      --sum-text:${t.text};--sum-secondary:${t.secondary};--sum-hint:${t.hint};--sum-link:${t.accent};
+      --sum-text:${t.text};--sum-secondary:${t.secondary};--sum-hint:${t.hint};--sum-link:${t.link||t.accent};
       --sum-accent:${t.accent};--sum-bubble:${t.bubble};--sum-card:${t.card};--sum-inline:${t.inline};
       --sum-line:${t.ring};--sum-selected:${t.active};--sum-selected-hover:color-mix(in srgb,${t.accent} 16%,${t.active});
       --sum-hover:color-mix(in srgb,${t.accent} 16%,transparent);--sum-width:${t.width};
@@ -1853,8 +2388,8 @@ async function starfield(defaultImage, preview = false) {
     html[data-summit] ${summary} header.sticky,html[data-summit] ${summary} header.sticky::before{background:${t.cap}!important;color:${t.secondary}!important}
     html[data-summit] ${snippet}{
       background:${t.code}!important;--codeblock-background-color:${t.code};--smoothing-background-color:${t.code};
-      --codeblock-syntax-1:${ink?'#934510':'#ffd09a'};--codeblock-syntax-2:${ink?'#215977':'#91d4ff'};
-      --codeblock-syntax-3:${t.added};--codeblock-syntax-4:${ink?'#8d374e':'#ffadc4'};--codeblock-syntax-5:${t.syntax}
+      --codeblock-syntax-1:${paper?'#934510':'#ffd09a'};--codeblock-syntax-2:${paper?'#215977':'#91d4ff'};
+      --codeblock-syntax-3:${t.added};--codeblock-syntax-4:${paper?'#8d374e':'#ffadc4'};--codeblock-syntax-5:${t.syntax}
     }
     html[data-summit] [data-code-block-source] :is(pre,code){
       --syntax1:var(--codeblock-syntax-1);--syntax2:var(--codeblock-syntax-2);--syntax3:var(--codeblock-syntax-3);
@@ -1863,30 +2398,38 @@ async function starfield(defaultImage, preview = false) {
     html[data-summit] [data-code-block-source] :is(.token.comment,.hljs-comment){color:${t.hint}!important}
     html[data-summit] [data-code-block-source] pre{color:var(--sum-text)!important;${ink?'box-shadow:inset 2px 0 '+(t.colors?t.accent+'77':'#bf755e77')+';':''}}
     html[data-summit] ${reply} :is(.inline-markdown,[data-markdown-copy="inline-code"],.bg-codex-editor-inline-code-background)${outsideUser}:not(pre *,[data-code-block] *){
-      color:${ink?t.text:orbit?(t.colors?t.accent:'#ffcfac'):t.bright}!important
+      color:${paper?t.text:orbit?(t.colors?t.accent:'#ffcfac'):t.bright}!important
     }
-    ${ink?`
+    ${adjusted&&!paper?`
+    @media(prefers-color-scheme:light){
+      html[data-summit][data-codex-os="win32"] ${menuLine}{
+        background:linear-gradient(to left,${blend('#ffffff',t.accent,.15)} var(--spacing-token-safe-header-right,0px),rgb(var(--sum-base)) var(--spacing-token-safe-header-right,0px))!important
+      }
+    }`:''}
+    ${paper?`
     /* Windows draws the system buttons over the page. Tint only their
        reserved width, which follows the host zoom and collapses in fullscreen. */
     @media(prefers-color-scheme:dark){
       html[data-summit][data-codex-os="win32"] ${menuLine}{
-        background:linear-gradient(to left,#465954 var(--spacing-token-safe-header-right,0px),rgb(var(--sum-base)) var(--spacing-token-safe-header-right,0px))!important
+        background:linear-gradient(to left,${adjusted?blend('#202127',t.accent,.28):'#465954'} var(--spacing-token-safe-header-right,0px),rgb(var(--sum-base)) var(--spacing-token-safe-header-right,0px))!important
       }
     }
     html[data-summit] :is(${diffRow},${diffHeader}) :is(.text-codex-description,[class~="text-codex-description/80"]){
-      color:#343c38!important
+      color:${adjusted?t.secondary:'#343c38'}!important
     }
     html[data-summit] :is(${menuLine} .shell-header-controls button,${navigation} .text-heading-sm,${navigation} .sidebar-icon-button,
       [data-app-shell-frame] .text-heading-sm svg[data-no-autosize][viewBox="0 0 322 80"],
       .sidebar-footer-label .text-emphasis,[data-sidebar-profile] .text-codex-icon,${divider} span.inline-flex.text-center){
-      color:#000!important
+      color:${t.text}!important
     }
+    `:''}
+    ${paper||adjusted?`
     html[data-summit] main :is(${prose},[data-user-message-bubble]) :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,th,td,strong,.text-token-text-primary,.text-default):not(pre *,[data-code-block] *,a *,button *,[role=menu] *,[role=dialog] *),
     html[data-summit] :is(${sidebarRow},${summaryRow},${diffRow} button,${rightStrip} [role=tab]),
     html[data-summit] [data-user-message-bubble] :is(p,.text-token-text-primary,.text-default),
     html[data-summit] :is([data-codex-composer-root],[data-chatgpt-composer],${composer})
       :is(.ProseMirror,.ProseMirror p,textarea,[contenteditable=true],[contenteditable=plaintext-only]):not([role=menu] *,[role=dialog] *){
-      color:#000!important;caret-color:#000!important
+      color:${t.text}!important;caret-color:${t.text}!important
     }
     `:''}
     html[data-summit] main:is(.main-surface,[data-app-shell-main-surface]){
@@ -1895,7 +2438,7 @@ async function starfield(defaultImage, preview = false) {
     html[data-summit]:has(${rightPane}:not([hidden],[aria-hidden=true])) main,
     html[data-summit] main:has([data-turn-key]+[data-turn-key]){--sum-wash:${t.protect}}
     @media(max-width:1080px){html[data-summit] main{--sum-wash:${t.protect}}}
-    ${ink!==light?`html[data-summit] [data-code-block-source] pre :is(code,span[style*="color"]){color:var(--sum-text)!important}
+    ${paper!==light?`html[data-summit] [data-code-block-source] pre :is(code,span[style*="color"]${adjusted?':not([style*="var(--syntax"],[style*="var(--codeblock-syntax"])':''}){color:var(--sum-text)!important}
       html[data-summit] [data-code-block-source] pre :is(.keyword,.hljs-keyword){color:var(--syntax2)!important}
       html[data-summit] [data-code-block-source] pre :is(.string,.hljs-string){color:var(--syntax3)!important}
       html[data-summit] [data-code-block-source] pre :is(.number,.hljs-number){color:var(--syntax5)!important}`:''}
@@ -1913,6 +2456,7 @@ async function starfield(defaultImage, preview = false) {
     if(disposed)return
     setMotion()
     showFont()
+    if(cropEdit)queueCrop()
     $('#threadLine').checked=threadLine
     $('#wide').checked=cfg.wide
     $('#untinted').checked=cfg.untinted
@@ -1926,25 +2470,22 @@ async function starfield(defaultImage, preview = false) {
     }
     for(const btn of shadow.querySelectorAll('#sets button'))
       btn.setAttribute('aria-pressed',cfg.syncFrost && !(btn.textContent==='梦境' && cfg.untinted) && presets[btn.textContent].every((n,i)=>n===values[fields[i][0]]))
-    const originalTheme=themes[scene]
     for(const btn of buttons)btn.setAttribute('aria-pressed',btn.dataset.scene===scene)
     if(!pending)selectMarker(scene)
     const systemLight=lightMode=isLight()
-    const light=originalTheme?scene==='ink':systemLight
-    const original=originalTheme||panelThemes[light?'daylight':'snow']
-    const tuned=resolvedTone(light)
-    syncTone(tuned,original)
-    const t=originalTheme&&tuned?{...originalTheme,...tuned}:originalTheme
-    // Commit only with the decoded wallpaper. While paused use the host scheme.
+    const plan=liveAppearance(systemLight)
+    const {light,tuned,original,adjusted,opacity}=plan
+    const t=adjusted?plan.t:themes[scene]?plan.t:null
+    syncScheme(plan)
+    syncTone(adjusted?t:tuned,original)
     const panelKey=active&&t?scene:systemLight?'daylight':'snow'
     if(controls.dataset.panel!==panelKey)controls.dataset.panel=panelKey
-    const opacity=cfg.opacity/100*(light && !t ? .52 : 1)
     wallAlpha=opacity*(1-cfg.shade/100)
     wallBase=tuned?.base||t?.base||(light?'245 244 249':'19 17 22')
     $('label[for=untinted]').hidden=light
     $('#lightHint').hidden=!light
     const untinted=!light && cfg.untinted
-    const prefs=active&&tuned?tuned:panelThemes[panelKey], face=readingFace()
+    const prefs=active&&adjusted?t:active&&tuned?tuned:panelThemes[panelKey], face=readingFace()
     // Dream Skin Nebula uses separate opaque sidebar and base colors before alpha blending.
     const css=`html[data-summit]{--sum-base:${wallBase};
       --sum-sidebar:${light?'248 247 252':untinted?'0 0 0':'17 15 20'};
@@ -1956,9 +2497,9 @@ async function starfield(defaultImage, preview = false) {
       --sum-line:${light?'#49395d21':'rgba(255,255,255,.062)'};--sum-bubble:${light?'#e9e2f7':'#222025'};
       --sum-secondary:${light?'#50485f':'#c2bfc7'};--sum-accent:${light?'#8c67d3':'#b48df5'};
       --sum-text:${light?'#252136':'#f1eff6'};--sum-link:${light?'#6742a0':'#cdb3ff'};
-      --sum-hint:${light?'#514761':'#a5a2a9'};--sum-read:${cfg.shade/100};--sum-opacity:${opacity};--sum-side:${cfg.side/100};--sum-input:${cfg.input/100};
+      --sum-hint:${light?'#514761':'#a5a2a9'};--sum-read:${cfg.shade/100};--sum-opacity:${opacity};--sum-side:${plan.side};--sum-input:${plan.input};
       --sum-blur:${cfg.blur}px;
-      ${scene==='snow'&&!light?'--sum-event-ink:rgb(255 255 255 / 65%);':''}
+      ${scene==='snow'&&!light&&!adjusted?'--sum-event-ink:rgb(255 255 255 / 65%);':''}
       --sum-pick:${!tuned&&!t?(light?'#165c9f':'#8dcfff'):prefs.accent};
       --sum-pick-panel:${!tuned&&!t?(light?'#f3f9ff':'#102a48'):prefs.panel};
       --sum-range-ink:${light?'#000000':'#ffffff'};
@@ -1974,7 +2515,8 @@ async function starfield(defaultImage, preview = false) {
       --sum-pref-danger:${t?.removed||(light?'#ad3035':'#ff9fa9')};
       --sum-pref-success:${t?.added||(light?'#196545':'#91dfb1')};
       --sum-pref-wall:${settingsURL?'url("'+settingsURL+'")':'none'}
-    }`+(tuned&&!t?hostToneCSS(tuned,untinted):artCSS(t,systemLight,untinted))+readingCSS(face)+
+    }`+(tuned&&!t?hostToneCSS(tuned,untinted):artCSS(t,systemLight,untinted,light,adjusted))+readingCSS(face)+
+      cropCSS(plan.coating)+
       (threadLine?`html[data-summit] :is(#app-shell-sidebar,.app-shell-left-panel,[data-app-navigation-rail]) ${currentThread} {
     box-shadow:inset 3px 0 var(--sum-pref-accent) !important
   }`:'')
@@ -2018,8 +2560,9 @@ async function starfield(defaultImage, preview = false) {
     if(!enabledMotion()||!mounted||document.hidden||!canvas.animate)return
     if(fade?.entering)return fade.ready
     const soft=cfg.motion==='soft'
-    const targetLight=next==='ink'||(next==='snow'&&lightMode)
-    const changeTone=targetLight!==(scene==='ink'||(scene==='snow'&&lightMode))
+    const scheme=profiles[next]?.scheme
+    const targetLight=scheme==='light'||(scheme!=='dark'&&nativeLight(next,lightMode))
+    const changeTone=scheme==='auto'||targetLight!==(lastLook?.plan.light??nativeLight(scene,lightMode))
     let start=0
     if(fade){
       // Re-target the same layer from the running reveal's opacity.
@@ -2088,7 +2631,8 @@ async function starfield(defaultImage, preview = false) {
     createImageBitmap(decode(art[k].thumb)).then(bitmap=>{
       if(!disposed)button.querySelector('canvas').getContext('2d').drawImage(bitmap,0,0)
       bitmap.close()
-      if(!disposed&&mounted&&preview&&k==='snow'&&scene===k&&!cfg.image&&cfg.tone.mode==='auto'&&extracted===null){
+      if(!disposed&&mounted&&preview&&k==='snow'&&scene===k&&!cfg.image&&(cfg.scheme!=='default'||cfg.tone.mode==='auto'&&extracted===null)){
+        lastLook=lightMap=null
         extracted=undefined
         render()
       }
@@ -2109,7 +2653,7 @@ async function starfield(defaultImage, preview = false) {
   }
   // Decode off-screen. Only the most recent choice can commit, including a return
   // to the still visible scene while another wallpaper is being decoded.
-  async function paint(blob,k=scene,replacement=null,restore=null){
+  async function paint(blob,k=scene,replacement=null,restore=null,edit=null,decoded=null){
     const id=++serial
     let bitmap
     pending=true
@@ -2123,22 +2667,26 @@ async function starfield(defaultImage, preview = false) {
         if(id!==serial||disposed)return false
       }
       const src=blob||(k==='snow'?(preview?defaultImage:decode(defaultImage.split(',')[1],'image/jpeg')):decode(art[k].wall))
-      bitmap=await createImageBitmap(src)
+      bitmap=decoded||await createImageBitmap(src)
+      if(id!==serial||disposed)return false
+      const nextProfile=restore?.profiles[k]||replacement||profiles[k]
+      const region=blob&&(edit||(nextProfile.image===blob&&nextProfile.crop))
+      const rect=cropPixels(bitmap,region)
+      const trimmed=region&&(rect[0]||rect[1]||rect[2]!==bitmap.width||rect[3]!==bitmap.height)
+      const backdrop=trimmed?(!edit&&nextProfile.cover||await settingsCrop(bitmap,rect)):src
       if(id!==serial||disposed)return false
       if(k!==scene&&(!restore||restore.profiles.snow.motion!=='off')){
         try{await coverScene(k)}catch{endSceneFade()}
         if(id!==serial||disposed)return false
       }
-      const ratio=Math.min(1,4096/Math.max(bitmap.width,bitmap.height))
-      canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio))
-      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
+      drawRegion(canvas,bitmap,rect,4096)
       const thumb=$('#thumb canvas'), scale=Math.max(thumb.width/canvas.width,thumb.height/canvas.height)
       const w=canvas.width*scale,h=canvas.height*scale
       thumb.getContext('2d').clearRect(0,0,thumb.width,thumb.height)
       thumb.getContext('2d').drawImage(canvas,(thumb.width-w)/2,(thumb.height-h)/2,w,h)
       // Only the modal requests this image. A blob URL keeps large files out
       // of the stylesheet, and is swapped only after a successful decode.
-      const nextURL=src instanceof Blob?URL.createObjectURL(src):''
+      const nextURL=backdrop instanceof Blob?URL.createObjectURL(backdrop):''
       if(settingsURL)URL.revokeObjectURL(settingsURL)
       settingsURL=nextURL
       if(restore){profiles=restore.profiles;threadLine=restore.threadLine}
@@ -2149,10 +2697,25 @@ async function starfield(defaultImage, preview = false) {
       cfg=profiles[k]
       $('#title').textContent=blob?'我的壁纸':scene==='snow'?'自定 · 夜空':names[k]
       cfg.image=blob
-      extracted=undefined
+      if(trimmed)cfg.cover=backdrop
+      else delete cfg.cover
+      if(region)cfg.crop=region
+      else delete cfg.crop
+      controls.toggleAttribute('data-image',!!blob)
+      currentThumb.tabIndex=blob?0:-1
+      if(blob){
+        currentThumb.setAttribute('role','button')
+        currentThumb.setAttribute('aria-label','重新调整这张壁纸')
+      }else{
+        currentThumb.removeAttribute('role')
+        currentThumb.removeAttribute('aria-label')
+      }
+      lastLook=null
+      lightMap=edit&&decoded===cropEdit?.bitmap?cropEdit.map:preview&&k==='snow'&&!blob?null:measureImage(bitmap,rect)
+      extracted=region?.seed||(region&&cfg.tone.mode==='auto'?sampleWallpaper(bitmap,rect):undefined)
       return true
     }finally{
-      bitmap?.close()
+      if(!decoded)bitmap?.close()
       if(id===serial){
         pending=false
         selectMarker(scene)
@@ -2161,6 +2724,426 @@ async function starfield(defaultImage, preview = false) {
         try{revealScene()}catch{endSceneFade()}
       }
     }
+  }
+  // The source file stays intact in its theme profile. Rectangles are
+  // normalized in EXIF-oriented bitmap space, independent of DPI and zoom.
+  function clampCrop(v,a,b){return Math.max(a,Math.min(v,b))}
+  function readCrop(raw){
+    if(!raw)return null
+    const {x,y,w,h}=raw
+    if(![x,y,w,h].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||
+       x+w>1.000001||y+h>1.000001)return null
+    return {x,y,w:Math.min(w,1-x),h:Math.min(h,1-y),
+      aspect:['window','wide','free'].includes(raw.aspect)?raw.aspect:'free',
+      seed:validColor(raw.seed)?raw.seed.toLowerCase():null,assist:raw.assist!==false,dim:raw.dim===true,power:Number.isFinite(raw.power)?clampCrop(Math.round(raw.power),0,100):42,
+      mode:raw.mode==='manual'&&validColor(raw.color)?'manual':'auto',
+      color:validColor(raw.color)?raw.color.toLowerCase():'#181224'}
+  }
+  function cropPixels(src,c){
+    const W=src.width,H=src.height
+    if(!c)return [0,0,W,H]
+    const x=clampCrop(Math.round(W*c.x),0,W-1),y=clampCrop(Math.round(H*c.y),0,H-1)
+    return [x,y,clampCrop(Math.round(W*(c.x+c.w))-x,1,W-x),clampCrop(Math.round(H*(c.y+c.h))-y,1,H-y)]
+  }
+  function drawRegion(out,bitmap,rect,limit){
+    const [, ,w,h]=rect,scale=Math.min(1,limit/Math.max(w,h))
+    out.width=Math.max(1,Math.round(w*scale));out.height=Math.max(1,Math.round(h*scale))
+    out.getContext('2d').drawImage(bitmap,...rect,0,0,out.width,out.height)
+  }
+  // Settings paints a CSS background, not the main canvas. Never point it
+  // at the untrimmed file when a selection is in use.
+  async function settingsCrop(bitmap,rect){
+    const copy=document.createElement('canvas')
+    try{
+      drawRegion(copy,bitmap,rect,1920)
+      const blob=await new Promise(resolve=>copy.toBlob(resolve,'image/png'))
+      if(!blob)throw Error('crop encode')
+      return blob
+    }finally{copy.width=copy.height=1}
+  }
+  const cropGradient='linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--sum-crop-color) calc(var(--sum-crop-power) * 100%),transparent) 18% 82%,transparent 100%)'
+  function cropCSS(c){
+    if(!c?.dim)return ''
+    return 'html[data-summit]{--sum-crop-color:'+c.color+';--sum-crop-power:'+c.power/100+'}'+
+      'html[data-summit] main:is(.main-surface,[data-app-shell-main-surface],[class*="_MainContentSurface_"]){background-image:'+cropGradient+'!important}'
+  }
+  const cropDialog=$('#cropDialog'),cropStage=$('#cropStage'),cropBox=$('#cropBox')
+  const cropPreview=$('#cropPreview'),cropSource=$('#cropSource'),cropScene=$('#cropScene')
+  const cropHex=$('#cropHex'),cropColor=$('#cropColor')
+  const cropDefaultStatus='保留原图，应用后可在外观菜单中保存。'
+  let cropEdit=null,cropTick=0,cropToken=0
+  const cropAspect=mode=>mode==='window'?innerWidth/Math.max(innerHeight,1):mode==='wide'?16/9:0
+  function cropNatural(e){return cropAspect(e.c.aspect)*e.bitmap.height/e.bitmap.width}
+  function frameAt(e,cx=.5,cy=.5,width=1,height=1){
+    const r=cropNatural(e)
+    let w=Math.min(1,width),h=Math.min(1,height)
+    if(r){w=Math.min(w,h*r);h=w/r}
+    return {x:clampCrop(cx-w/2,0,1-w),y:clampCrop(cy-h/2,0,1-h),w,h}
+  }
+  function placeCrop(e,box){
+    const c=e.c
+    c.w=clampCrop(box.w,0,1);c.h=clampCrop(box.h,0,1)
+    c.x=clampCrop(box.x,0,1-c.w);c.y=clampCrop(box.y,0,1-c.h)
+    Object.assign(cropBox.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.w*100+'%',height:c.h*100+'%'})
+    const [,,w,h]=cropPixels(e.bitmap,c)
+    $('#cropSize').textContent=w+' × '+h+' px'
+    e.dirty=true
+    queueCrop()
+  }
+  function sizeCrop(){
+    const e=cropEdit
+    if(!e||!cropDialog.open)return
+    if(cropDialog.hasAttribute('data-full')){queueCrop();return}
+    const mat=$('#cropMat'),W=e.bitmap.width,H=e.bitmap.height
+    const s=Math.min(Math.max(1,mat.clientWidth-32)/W,Math.max(1,mat.clientHeight-32)/H)
+    cropStage.style.width=W*s+'px';cropStage.style.height=H*s+'px'
+    const r=cropNatural(e),c=e.c
+    if(r&&Math.abs(c.w/c.h-r)>1e-5){
+      Object.assign(c,frameAt(e,c.x+c.w/2,c.y+c.h/2,c.w,1))
+    }
+    placeCrop(e,c)
+  }
+  function queueCrop(){
+    if(cropEdit&&!cropTick)cropTick=requestAnimationFrame(()=>{cropTick=0;updateCrop()})
+  }
+  function cropZoom(factor,u=.5,v=.5){
+    const e=cropEdit
+    if(!e||e.busy)return
+    const c=e.c
+    const min=Math.min(1,Math.max(30/(c.w*cropStage.clientWidth),30/(c.h*cropStage.clientHeight)))
+    const k=clampCrop(factor,min,Math.min(1/c.w,1/c.h))
+    placeCrop(e,{x:c.x+c.w*u*(1-k),y:c.y+c.h*v*(1-k),w:c.w*k,h:c.h*k})
+  }
+  function cropPoint(ev,box){
+    return [clampCrop((ev.clientX-box.left)/box.width,0,1),clampCrop((ev.clientY-box.top)/box.height,0,1)]
+  }
+  cropStage.onpointerdown=ev=>{
+    const e=cropEdit
+    if(!e||e.busy||ev.button!==0||!ev.isPrimary||e.drag)return
+    ev.preventDefault()
+    cropBox.focus({preventScroll:true})
+    const rect=cropStage.getBoundingClientRect(),[x,y]=cropPoint(ev,rect)
+    const grip=e.draw||ev.shiftKey?'new':ev.target.dataset.grip||(cropBox.contains(ev.target)?'move':'new')
+    e.drag={id:ev.pointerId,x,y,rect,grip,c:{...e.c}}
+    cropStage.setPointerCapture(ev.pointerId)
+    cropStage.dataset.drag=''
+  }
+  cropStage.onpointermove=ev=>{
+    const e=cropEdit,d=e?.drag
+    if(!d||e.busy||d.id!==ev.pointerId)return
+    const {c,rect,grip}=d,[x,y]=cropPoint(ev,rect),dx=x-d.x,dy=y-d.y
+    if(grip==='move')return placeCrop(e,{...c,x:c.x+dx,y:c.y+dy})
+    const fresh=grip==='new'
+    if(fresh&&Math.hypot(dx*rect.width,dy*rect.height)<4)return
+    const sx=fresh?(dx<0?-1:1):grip.includes('w')?-1:grip.includes('e')?1:0
+    const sy=fresh?(dy<0?-1:1):grip.includes('n')?-1:grip.includes('s')?1:0
+    const ax=fresh?d.x:c.x+c.w*(1-sx)/2,ay=fresh?d.y:c.y+c.h*(1-sy)/2
+    const maxW=sx>0?1-ax:sx<0?ax:2*Math.min(ax,1-ax)
+    const maxH=sy>0?1-ay:sy<0?ay:2*Math.min(ay,1-ay)
+    let w=fresh?Math.abs(dx):c.w+sx*dx,h=fresh?Math.abs(dy):c.h+sy*dy
+    const r=cropNatural(e)
+    if(r){
+      const top=Math.min(maxW,maxH*r)
+      if(top<=0)return
+      const min=Math.min(top,Math.max(30/rect.width,30*r/rect.height))
+      w=clampCrop(!sx?h*r:!sy?w:fresh?Math.max(w,h*r):
+        Math.abs(dx*rect.width)>=Math.abs(dy*rect.height)?w:h*r,min,top)
+      h=w/r
+    }else{
+      w=clampCrop(w,Math.min(maxW,30/rect.width),maxW)
+      h=clampCrop(h,Math.min(maxH,30/rect.height),maxH)
+    }
+    if(w>0&&h>0)placeCrop(e,{x:ax-w*(1-sx)/2,y:ay-h*(1-sy)/2,w,h})
+  }
+  cropStage.onlostpointercapture=cropStage.onpointercancel=cropStage.onpointerup=ev=>{
+    if(cropEdit?.drag?.id===ev.pointerId){
+      if(cropEdit.draw)setDraw(false)
+      cropEdit.drag=null
+      delete cropStage.dataset.drag
+    }
+  }
+  cropStage.addEventListener('wheel',ev=>{
+    ev.preventDefault()
+    if(!ev.deltaY)return
+    cropZoom(ev.deltaY>0?1.09:1/1.09,...cropPoint(ev,cropBox.getBoundingClientRect()))
+  },{passive:false})
+  cropBox.onkeydown=ev=>{
+    if(!cropEdit||cropEdit.busy)return
+    const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key]
+    const e=cropEdit,c=e.c,step=ev.shiftKey?10:1
+    if(move)placeCrop(e,{...c,x:c.x+move[0]*step/e.bitmap.width,y:c.y+move[1]*step/e.bitmap.height})
+    else if(ev.key==='+'||ev.key==='=')cropZoom(.9)
+    else if(ev.key==='-')cropZoom(1/.9)
+    else return
+    ev.preventDefault()
+  }
+  function setDraw(value){
+    if(!cropEdit)return
+    cropEdit.draw=value
+    cropStage.toggleAttribute('data-draw',value)
+    $('#cropDraw').setAttribute('aria-pressed',value)
+    $('#cropGuide').textContent=value?'在原图任意位置拖出新选框。':'拖动移位，拖边角调整大小。滚轮缩放，方向键微调。'
+  }
+  function fullCrop(on){
+    const e=cropEdit
+    if(!e||e.busy)return
+    if(on)e.scroll=$('#cropBody').scrollTop
+    cropDialog.toggleAttribute('data-full',on)
+    $('#cropFull').textContent=on?'返回编辑 · Esc':'整窗预览'
+    $('#cropFull').setAttribute('aria-pressed',on)
+    if(!on){
+      sizeCrop()
+      $('#cropBody').scrollTop=e.scroll||0
+    }
+    e.dirty=true
+    updateCrop()
+    $('#cropFull').focus({preventScroll:true})
+  }
+  $('#cropFull').onclick=()=>fullCrop(!cropDialog.hasAttribute('data-full'))
+  $('#cropDraw').onclick=()=>setDraw(!cropEdit.draw)
+  $('#cropIn').onclick=()=>cropZoom(.85)
+  $('#cropOut').onclick=()=>cropZoom(1/.85)
+  $('#cropReset').onclick=()=>{setDraw(false);if(cropEdit)placeCrop(cropEdit,frameAt(cropEdit))}
+  for(const b of shadow.querySelectorAll('[data-aspect]'))b.onclick=()=>{
+    const e=cropEdit
+    if(!e||e.busy)return
+    const c=e.c
+    c.aspect=b.dataset.aspect
+    if(c.aspect!=='free')placeCrop(e,frameAt(e,c.x+c.w/2,c.y+c.h/2))
+    queueCrop()
+  }
+  // One tiny colour sample per new selection, never a readback of the
+  // conversation or a filter on the text. Manual colours stay literal.
+  function cropTint(seed,light){
+    const wall=seed||'#777777'
+    const rgb=channels(wall),hi=Math.max(...rgb),lo=Math.min(...rgb)
+    const intensity=light?34:44
+    const spread=Math.max(56,hi-lo)
+    const pale=luminance(wall)<.28?221:158
+    return asHex(rgb.map(v=>(light?pale:29)+intensity*(v-(hi+lo)/2)/spread))
+  }
+  function sampleCropCenter(e){
+    const area=document.createElement('canvas')
+    area.width=48;area.height=48
+    const [x,y,w,h]=cropPixels(cropSource,e.c)
+    const r=innerWidth/Math.max(1,innerHeight),vw=Math.min(w,h*r),vh=Math.min(h,w/r)
+    area.getContext('2d').drawImage(cropSource,x+w/2-vw*.28,y+h/2-vh*.4,vw*.66,vh*.8,0,0,48,48)
+    return sampleWallpaper(area)
+  }
+  function updateCrop(){
+    const e=cropEdit
+    if(!e||disposed)return
+    const full=cropDialog.hasAttribute('data-full')
+    const c=e.c
+    if(e.dirty){
+      const origin=full?e.bitmap:cropSource
+      drawRegion(cropScene,origin,cropPixels(origin,c),full?4096:960)
+      e.map=measureImage(e.bitmap,cropPixels(e.bitmap,c))
+      e.center=sampleCropCenter(e)
+      const bounds=cropPixels(e.bitmap,c)
+      const same=e.file===cfg.image&&cfg.crop?.seed&&cropPixels(e.bitmap,cfg.crop).every((v,i)=>v===bounds[i])
+      e.seed=c.seed=same?cfg.crop.seed:sampleWallpaper(e.bitmap,bounds)
+      e.dirty=false
+    }
+    const draft=planAppearance(e.scheme,e.map,e.seed,e.center,c,isLight())
+    const {light,adjusted,coating}=draft
+    const t=adjusted?draft.t:draft.tuned||themes[scene]
+    for(const b of shadow.querySelectorAll('[data-draft]'))b.setAttribute('aria-pressed',b.dataset.draft===e.scheme)
+    $('#cropTag').textContent=names[scene]+' · '+(light?'浅色':'深色')
+    $('#cropStrategy').hidden=e.scheme==='default'
+    $('#cropDim').hidden=e.scheme!=='default'
+    $('#cropSmart').setAttribute('aria-pressed',draft.smart)
+    $('#cropOff').setAttribute('aria-pressed',!c.dim&&!draft.smart)
+    $('#cropTune').setAttribute('aria-pressed',c.dim)
+    const base=t?.base||(light?'245 244 249':'19 17 22')
+    const text=t?.text||(light?'#252136':'#f1eff6')
+    const side=!light&&cfg.untinted?'0 0 0':t?.side||(light?'248 247 252':'17 15 20')
+    const input=!light&&cfg.untinted?'0 0 0':t?.editor||(light?'248 247 252':base)
+    const auto=c.mode==='auto'
+    if(auto){c.color=e.scheme==='default'?cropTint(e.center||e.seed,light):coating.color
+      if(e.scheme==='default')coating.color=c.color
+    }
+    else c.color=e.manual
+    const face=readingFace()
+    const values={
+      '--p-font':face||'var(--font-content,var(--font-ui-family,var(--font-sans,'+e.hostFont+')))',
+      '--p-active':t?.active||(light?'#8c67d32b':'#b48df53d'),
+      '--p-width':cfg.wide?(themes[scene]?.width||'min(63vw,1210px)'):'768px',
+      '--p-size':scene==='ink'?'16px':'15px',
+      '--p-card':'rgb('+(t?.card||(light?'250 249 253':'29 27 32'))+')',
+      '--p-base':base,'--p-text':text,'--p-side':'rgb('+side+' / '+draft.side+')',
+      '--p-bubble':t?.bubble||(light?'#e9e2f7':'#222025'),
+      '--p-sub':t?.secondary||(light?'#50485f':'#c2bfc7'),
+      '--p-input':'rgb('+input+' / '+draft.input+')',
+      '--p-line':t?.ring||(light?'#49395d21':'#ffffff10'),
+      '--p-prose-link':t?.link||t?.accent||(light?'#6742a0':'#cdb3ff'),
+      '--p-link':t?.accent||(light?'#6742a0':'#cdb3ff'),
+      '--p-on':t?.on||(light?'#ffffff':'#241936'),
+      '--sum-crop-color':coating.color,'--sum-crop-power':String(coating.dim?coating.power/100:0)
+    }
+    for(const [k,v] of Object.entries(values))cropPreview.style.setProperty(k,v)
+    const scale=cropPreview.clientWidth/Math.max(1,innerWidth)
+    cropScene.style.filter='blur('+cfg.blur*scale+'px)'
+    cropScene.style.opacity=draft.opacity
+    const chat=$('#cropChat')
+    chat.style.backgroundColor='rgb('+base+' / '+cfg.shade/100+')'
+    chat.style.backgroundImage=coating.dim?cropGradient:
+      (!adjusted&&themes[scene]&&innerWidth<=1080?'linear-gradient(90deg,transparent,rgb('+base+' / '+themes[scene].protect+') 16% 84%,transparent)':'none')
+    $('#cropFont').textContent=(cfg.font==='custom'?cfg.fontName:cfg.font==='auto'&&scene==='ink'?'松烟宋体':typefaces[cfg.font][0])+
+      ' · '+({auto:'壁纸取色',manual:'手动配色',default:'原色'})[cfg.tone.mode]
+    for(const b of shadow.querySelectorAll('[data-aspect]'))b.setAttribute('aria-pressed',b.dataset.aspect===c.aspect)
+    $('#cropDim').checked=c.dim||draft.smart
+    $('#cropAdjust').hidden=!c.dim
+    $('#cropPower').value=c.power
+    $('#cropPower').style.setProperty('--level',c.power+'%')
+    $('#cropPowerVal').textContent=c.power+'%'
+    $('#cropAuto').setAttribute('aria-pressed',auto)
+    $('#cropManual').setAttribute('aria-pressed',!auto)
+    cropColor.value=c.color
+    cropHex.readOnly=auto
+    if(auto||(!cropHex.hasAttribute('aria-invalid')&&shadow.activeElement!==cropHex))cropHex.value=c.color.toUpperCase()
+    const mean=e.center||asHex(base.split(' ').map(Number))
+    const bg=blend(asHex(base.split(' ').map(Number)),mean,(1-cfg.shade/100)*Number(cropScene.style.opacity))
+    const lum=luminance(blend(bg,c.color,c.power/100)),fg=luminance(text)
+    const low=draft.worst<4.5||Math.max(lum,fg)<4.5*Math.min(lum,fg)
+    $('#cropHelp').textContent=draft.smart?
+      (coating.power?'自动'+(light?'提亮':'压暗')+' '+coating.power+'% · 也可手动调整。':'当前对比充足，无需额外底纹。'):
+      !c.dim?'开启后可为正文背景单独设置底纹。':
+      low?'当前文字对比度可能偏低，请按预览调整强度。':
+      auto&&light?'自动匹配浅色底纹，兼顾黑字可读性。':
+      auto?'根据选框内的正文背景自动取色。':'仅改变文字下方的底色，保留主题配色。'
+  }
+  $('#cropDim').onchange=ev=>{
+    const e=cropEdit
+    if(!e)return
+    e.c.dim=ev.target.checked
+    e.c.assist=false
+    cropHex.removeAttribute('aria-invalid')
+    queueCrop()
+  }
+  $('#cropPower').oninput=ev=>{
+    if(cropEdit){cropEdit.c.power=Number(ev.target.value);queueCrop()}
+  }
+  function chooseCropColor(mode,value){
+    const e=cropEdit
+    if(!e)return
+    if(mode==='manual'){
+      e.manual=validColor(value)?value.toLowerCase():(e.manual||e.c.color)
+      e.c.color=e.manual
+    }
+    e.c.mode=mode
+    cropHex.removeAttribute('aria-invalid')
+    queueCrop()
+  }
+  $('#cropAuto').onclick=()=>chooseCropColor('auto')
+  $('#cropManual').onclick=()=>chooseCropColor('manual')
+  cropColor.oninput=ev=>chooseCropColor('manual',ev.target.value)
+  cropHex.oninput=()=>{
+    const v=cropHex.value.trim().replace(/^#?/,'#')
+    if(validColor(v))chooseCropColor('manual',v)
+    else cropHex.setAttribute('aria-invalid','true')
+  }
+  cropHex.onkeydown=ev=>{
+    if(ev.key==='Enter'&&cropHex.getAttribute('aria-invalid')!=='true')cropHex.blur()
+  }
+  cropHex.onblur=()=>{
+    if(cropEdit&&!cropHex.hasAttribute('aria-invalid'))cropHex.value=cropEdit.c.color.toUpperCase()
+  }
+  function closeCrop(){
+    ++cropToken
+    const e=cropEdit
+    if(!e)return
+    cropDialog.removeAttribute('data-full')
+    $('#cropFull').textContent='整窗预览'
+    $('#cropFull').setAttribute('aria-pressed','false')
+    cropEdit=null
+    e.resize.disconnect()
+    if(cropTick)cancelAnimationFrame(cropTick)
+    cropTick=0
+    e.bitmap.close()
+    cropSource.width=cropSource.height=cropScene.width=cropScene.height=1
+    delete cropStage.dataset.drag
+    controls.removeAttribute('data-cropping')
+    if(cropDialog.open)cropDialog.close()
+    if(!disposed&&!panel.hidden)e.focus?.focus({preventScroll:true})
+  }
+  function cancelCrop(){
+    if(cropDialog.hasAttribute('data-full'))return fullCrop(false)
+    if(cropEdit?.busy)stopPending()
+    closeCrop()
+  }
+  $('#cropClose').onclick=$('#cropCancel').onclick=cancelCrop
+  cropDialog.oncancel=ev=>{ev.preventDefault();cancelCrop()}
+  cropDialog.onclose=()=>{if(!cropDialog.open&&cropEdit)cancelCrop()}
+  $('#cropApply').onclick=async()=>{
+    const e=cropEdit
+    if(!e||e.busy||disposed||cfg!==e.owner)return
+    if(e.c.dim&&cropHex.hasAttribute('aria-invalid')){
+      $('#cropStatus').textContent='请输入六位十六进制颜色，例如 #301E42'
+      cropHex.focus()
+      return
+    }
+    updateCrop()
+    const edit=readCrop(e.c)
+    if(!edit)return
+    e.busy=true
+    $('#cropBody').inert=true
+    $('#cropApply').disabled=true
+    $('#cropStatus').textContent='正在应用壁纸…'
+    try{
+      if(await paint(e.file,scene,null,null,edit,e.bitmap)){
+        cfg.scheme=e.scheme
+        closeCrop()
+        changed()
+      }
+    }catch{
+      if(cropEdit===e)$('#cropStatus').textContent='应用未完成，已保留原壁纸。可重试或取消。'
+    }finally{
+      e.busy=false
+      if(!disposed&&(!cropEdit||cropEdit===e)){
+        $('#cropBody').inert=false
+        $('#cropApply').disabled=false
+      }
+    }
+  }
+  async function openCrop(file){
+    if(disposed||!file||cropEdit)return
+    stopPending()
+    const id=++cropToken,owner=cfg
+    let bitmap
+    try{
+      bitmap=await createImageBitmap(file)
+      if(disposed||owner!==cfg||id!==cropToken||panel.hidden||pending){bitmap.close();return}
+      const saved=file===cfg.image&&readCrop(cfg.crop)
+      const c=saved||{x:0,y:0,w:1,h:1,dim:false,power:42,mode:'auto',color:'#181224',aspect:'window'}
+      if(saved&&c.aspect==='window'&&Math.abs(c.w*bitmap.width/(c.h*bitmap.height)-cropAspect('window'))>.001)c.aspect='free'
+      const e=cropEdit={file,owner,bitmap,c,hostFont:getComputedStyle(document.body).fontFamily||'system-ui',scheme:cfg.scheme,manual:c.mode==='manual'?c.color:null,dirty:true,
+        resize:new ResizeObserver(sizeCrop),focus:shadow.activeElement||$('#change')}
+      setDraw(false)
+      if(!saved)Object.assign(c,frameAt(e))
+      drawRegion(cropSource,bitmap,cropPixels(bitmap,null),1800)
+      $('#cropTag').textContent=names[scene]
+      $('#cropBody').inert=false
+      $('#cropApply').disabled=false
+      $('#cropStatus').textContent=cropDefaultStatus
+      cropHex.removeAttribute('aria-invalid')
+      controls.setAttribute('data-cropping','')
+      cropDialog.showModal()
+      $('#cropBody').scrollTop=0
+      cropBox.focus({preventScroll:true})
+      sizeCrop()
+      updateCrop()
+      e.resize.observe($('#cropMat'))
+    }catch{
+      if(cropEdit?.bitmap===bitmap&&cropEdit)closeCrop()
+      else bitmap?.close()
+      if(!disposed&&owner===cfg)status('图片无法打开，仍保留原壁纸')
+    }
+  }
+  const currentThumb=$('#thumb canvas')
+  currentThumb.onclick=()=>openCrop(cfg.image)
+  currentThumb.onkeydown=ev=>{
+    if(cfg.image&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openCrop(cfg.image)}
   }
   const changed=()=>{active=true;render();status('实时预览中，保存后下次自动载入')}
   function applyFontName(){
@@ -2232,7 +3215,7 @@ async function starfield(defaultImage, preview = false) {
     const f=picker.files[0];picker.value=''
     if(!f)return
     if(!/^image\/(jpeg|png|webp|avif)$/.test(f.type)||f.size>25*1024*1024)return status('请选择 25 MB 以内的 JPG、PNG、WebP 或 AVIF')
-    try{if(await paint(f))changed()}catch{status('图片解码失败，仍保留原壁纸')}
+    await openCrop(f)
   }
   $('#toggle').onclick=()=>{
     stopPending()
@@ -2298,7 +3281,7 @@ async function starfield(defaultImage, preview = false) {
     return false
   }
   if(document.getElementById('summit-controls')!==previous)return abandon()
-  const last=old?.snapshot()
+  const last=old?.snapshot({...names,crop:true})
   if(last){
     if(last.cfg.image!==cfg.image||(last.record?.scene||'snow')!==scene)return abandon()
     const latest=unpack(last.record||last.cfg)
@@ -2307,6 +3290,16 @@ async function starfield(defaultImage, preview = false) {
     if(savedSettings){
       const saved=unpack(savedSettings).profiles
       for(const k of Object.keys(profiles)){
+        if(!Object.hasOwn(last.cfg,'scheme')){
+          const a=profiles[k],b=saved[k]
+          a.scheme=b.scheme
+          a.letters=b.letters
+          if(a.crop&&b.crop&&['size','name','lastModified','type'].every(n=>a.image[n]===b.image[n])&&
+              ['x','y','w','h'].every(n=>a.crop[n]===b.crop[n])){
+            a.crop.seed=b.crop.seed
+            a.crop.assist=b.crop.assist
+          }
+        }
         if(!Object.hasOwn(last.cfg,'tone'))profiles[k].tone=saved[k].tone
         if(!Object.hasOwn(last.cfg,'font')){
           profiles[k].font=saved[k].font
@@ -2316,6 +3309,7 @@ async function starfield(defaultImage, preview = false) {
     }
     cfg=profiles[scene]
     cfg.motion=profiles.snow.motion
+    if(cfg.crop?.seed)extracted=cfg.crop.seed
     active=last.active
     panel.hidden=last.hidden
     priorFocus=last.priorFocus??null
@@ -2328,6 +3322,13 @@ async function starfield(defaultImage, preview = false) {
   const events=new AbortController()
   const onKey=e=>{
     if(e.isComposing||e.keyCode===229)return
+    if(cropEdit){
+      if(e.key==='Escape'||(e.ctrlKey&&e.altKey&&e.code==='KeyB')){
+        e.preventDefault();e.stopImmediatePropagation()
+        if(!e.repeat)cancelCrop()
+      }
+      return
+    }
     if((e.ctrlKey && e.altKey && e.code==='KeyB' && !e.shiftKey) || (e.key==='Escape' && !panel.hidden)){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle()
     }
@@ -2335,6 +3336,8 @@ async function starfield(defaultImage, preview = false) {
   shadow.addEventListener('keydown',e=>e.stopPropagation())
   function dispose(){
     disposed=true
+    clearTimeout(resizeLook)
+    closeCrop()
     if(settingsURL)URL.revokeObjectURL(settingsURL)
     endSceneFade()
     dismissRail()
@@ -2357,7 +3360,9 @@ async function starfield(defaultImage, preview = false) {
     controls.remove()
   }
   controls[key]={
-    snapshot:()=>({cfg:{...cfg},record:record(),active,hidden:panel.hidden,scroll:panel.scrollTop,focus:shadow.activeElement?.id,priorFocus,
+    snapshot:supported=>({
+      cfg:{...(supported?.crop?cfg:coverProfile(cfg))},record:record(),
+      active,hidden:panel.hidden,scroll:panel.scrollTop,focus:shadow.activeElement?.id,priorFocus,
       toneExpanded:advanced.open,
       fontDraft:fontPicker.value==='custom'?[fontName.value,fontName.selectionStart,fontName.selectionEnd]:null}),
     sheets:[sheet,mode],dispose,info
@@ -2396,6 +3401,11 @@ async function starfield(defaultImage, preview = false) {
     for(const type of ['pointercancel','dragstart','visibilitychange'])document.addEventListener(type,dismissRail,opts)
     window.addEventListener('blur',dismissRail,{signal:events.signal})
     window.addEventListener('resize',dismissRail,opts)
+    window.addEventListener('resize',sizeCrop,opts)
+    window.addEventListener('resize',()=>{
+      clearTimeout(resizeLook)
+      if(cfg.scheme!=='default')resizeLook=setTimeout(()=>{if(!disposed)render()},160)
+    },opts)
     window.addEventListener('resize',scheduleBackings,opts)
     window.addEventListener('keydown',onKey,{capture:true,signal:events.signal})
     document.adoptedStyleSheets=[...priorSheets.filter(s=>!old?.sheets.includes(s)),sheet,mode]

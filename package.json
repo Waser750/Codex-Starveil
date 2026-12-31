@@ -1,6 +1,6 @@
 {
   "name": "codex-starveil",
-  "version": "2.3.3",
+  "version": "2.4.0",
   "private": true,
   "description": "Offline preview and artwork tools for Codex Starveil V2",
   "license": "MIT",
@@ -8,8 +8,8 @@
     "node": ">=20.9.0"
   },
   "scripts": {
-    "test": "node tests/contrast.cjs && node tests/preview.cjs && node tests/reload.cjs && node tests/colors.cjs && node tests/selection.cjs && node tests/long-thread.cjs && node tests/sidebar.cjs && node tests/transparent.cjs",
-    "screenshots": "node tests/preview.cjs --screenshots && node tests/colors.cjs --screenshots",
+    "test": "node tests/contrast.cjs && node tests/preview.cjs && node tests/reload.cjs && node tests/colors.cjs && node tests/wallpaper.cjs && node tests/selection.cjs && node tests/long-thread.cjs && node tests/sidebar.cjs && node tests/transparent.cjs",
+    "screenshots": "node tests/preview.cjs --screenshots && node tests/colors.cjs --screenshots && node tests/wallpaper.cjs --screenshots",
     "paint": "node wallpapers/fjord/paint.cjs && node wallpapers/ink/paint.cjs && node wallpapers/orbit/paint.cjs",
     "render": "node tools/render.cjs"
   },

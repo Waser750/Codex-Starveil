@@ -121,6 +121,12 @@ async function test(page, issues) {
   }
   const upload = async (image, channel) => {
     await ui('input[type=file]').setInputFiles(image)
+    if (await ui('#cropDialog').count()) {
+      await ui('[data-aspect=free]').click()
+      await ui('#cropReset').click()
+      await ui('#cropApply').click()
+      await ui('#cropDialog').waitFor({state: 'hidden'})
+    }
     await page.waitForFunction(channel => {
       const canvas = document.querySelector('#summit-wall')
       return canvas.width === 128 && canvas.height === 80 &&

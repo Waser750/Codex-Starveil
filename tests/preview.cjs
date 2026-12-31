@@ -168,6 +168,7 @@ async function run() {
 
     await switchTo('snow')
     await ui('input[type=file]').setInputFiles(path.join(root, 'default.jpg'))
+    await ui('#cropApply').click()
     await ui('#title').filter({hasText:'我的壁纸'}).waitFor()
     await ui('#font').selectOption('song')
     await ui('[data-choice=brisk]').click()
